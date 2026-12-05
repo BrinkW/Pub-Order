@@ -120,6 +120,49 @@ jobs:
         working-directory: frontend
         run: npm audit --audit-level=high
 
+  # Container image: built on every pull request (a broken Dockerfile fails the check) and,
+  # on a push to main, pushed to GitHub Container Registry tagged with the commit SHA.
+  # Staging and production both deploy this exact image; nothing is rebuilt later.
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/brinkw/pub-order
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: |
+          docker build \
+            --build-arg APP_VERSION="$(cat VERSION)" \
+            --build-arg APP_COMMIT="$GITHUB_SHA" \
+            -t "$IMAGE:$GITHUB_SHA" .
+      - name: Smoke-test the image
+        run: |
+          docker run -d --name pub-order-smoke -p 8090:10000 -e PORT=10000 \
+            -e SUPABASE_URL=https://smoke.supabase.co -e SUPABASE_KEY=smoke-public-key "$IMAGE:$GITHUB_SHA"
+          for i in $(seq 1 30); do curl -fs -o /dev/null http://127.0.0.1:8090/ && break; sleep 1; done
+          curl -fs http://127.0.0.1:8090/ | grep -q "<title>Pub-Order</title>"
+          curl -fs http://127.0.0.1:8090/config.js | grep -q "smoke-public-key"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/me)" = "401"
+          # No database here, so health is 503, but it must report this build's version and commit.
+          health="$(curl -s http://127.0.0.1:8090/api/health)"
+          echo "$health"
+          test "$(echo "$health" | jq -r .commit)" = "$GITHUB_SHA"
+          test "$(echo "$health" | jq -r .version)" = "$(cat VERSION)"
+          test "$(docker exec pub-order-smoke id -un)" = "pub"
+      - name: Push to GitHub Container Registry (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:main"
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:main"
+
   e2e:
     name: e2e
     needs: [backend, frontend]
@@ -169,7 +212,7 @@ jobs:
   # runnable build. It only runs after every test job and the security stage have passed.
   deliver:
     name: deliver
-    needs: [backend, frontend, e2e, security]
+    needs: [backend, frontend, e2e, security, image]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -219,15 +262,6 @@ jobs:
           curl -fs http://127.0.0.1:8080/ | grep -q "<title>Pub-Order</title>"
           curl -fs http://127.0.0.1:8080/config.js | grep -q "smoke-public-key"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/me)" = "401"
-      - name: Smoke-test the Docker image (what Render deploys)
-        run: |
-          docker build -t pub-order:ci .
-          docker run -d --name pub-order-smoke -p 8090:10000 -e PORT=10000 \
-            -e SUPABASE_URL=https://smoke.supabase.co -e SUPABASE_KEY=smoke-public-key pub-order:ci
-          for i in $(seq 1 30); do curl -fs -o /dev/null http://127.0.0.1:8090/ && break; sleep 1; done
-          curl -fs http://127.0.0.1:8090/ | grep -q "<title>Pub-Order</title>"
-          curl -fs http://127.0.0.1:8090/config.js | grep -q "smoke-public-key"
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/me)" = "401"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ARTIFACT_NAME }}
