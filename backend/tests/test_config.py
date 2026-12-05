@@ -37,3 +37,17 @@ def test_missing_environment_is_not_configured(monkeypatch):
 )
 def test_blank_value_is_not_configured(url, key):
     assert not Settings(url, key).supabase_configured
+
+
+def test_public_url_defaults_to_the_supabase_url(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.delenv("SUPABASE_PUBLIC_URL", raising=False)
+    assert get_settings().browser_supabase_url == "https://example.supabase.co"
+
+
+def test_public_url_overrides_the_browser_url(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "http://gateway")
+    monkeypatch.setenv("SUPABASE_PUBLIC_URL", " http://localhost:8000 ")
+    settings = get_settings()
+    assert settings.supabase_url == "http://gateway"
+    assert settings.browser_supabase_url == "http://localhost:8000"

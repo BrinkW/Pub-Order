@@ -3,7 +3,7 @@
 This page lists every automated test in the project: where it is and what it checks. For how to run the tests, see [Running tests](../README.md#running-tests) in the README.
 
 **Totals:**
-- **Backend (pytest):** 180 tests: 142 unit, 38 integration
+- **Backend (pytest):** 183 tests: 145 unit, 38 integration
 - **Frontend (Vitest + React Testing Library):** 206 tests: 188 unit and component, 18 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
@@ -19,7 +19,7 @@ Tests marked "×N" run once per input listed.
 
 **Integration tests never touch the team's hosted Supabase.** CI starts a throwaway local Supabase with [start-local-supabase.sh](../.github/scripts/start-local-supabase.sh): Postgres, Auth and the REST API in Docker, with `supabase/migrations` applied and a test user created. Without it, the integration tests and the real-backend E2E journeys are skipped locally. In CI, a skipped one counts as a failure (`PUB_ORDER_REQUIRE_INTEGRATION=1`), so a broken setup can't pass quietly.
 
-GitHub Actions ([.github/workflows/tests.yml](../.github/workflows/tests.yml)) runs on every pull request and every push to `main`. The **backend** and **frontend** jobs run install → lint → type check → unit tests → integration tests → coverage report, stopping at the first failure. Coverage below 70% of branches fails the job. A **security** job runs alongside them: secret scan (gitleaks), static analysis (Bandit, Semgrep) and dependency audits (pip-audit, npm audit), failing on any High finding; see [security/scans/](security/scans/README.md). An **image** job also runs alongside them on every pull request. It builds the Docker image, so a broken Dockerfile fails the check, and smoke-tests the container: the page loads, `/config.js` carries the configured public key, `/api/me` returns 401 without a token, `/api/health` reports this build's version and commit, and the process runs as the non-root `pub` user. On a push to `main` it pushes the image to GitHub Container Registry as `ghcr.io/brinkw/pub-order:<commit SHA>`. **e2e** runs after backend and frontend pass, and **deliver** packages a versioned zip on every push to `main` once every job, including security, has passed, then smoke-tests that zip the same way.
+GitHub Actions ([.github/workflows/tests.yml](../.github/workflows/tests.yml)) runs on every pull request and every push to `main`. The **backend** and **frontend** jobs run install → lint → type check → unit tests → integration tests → coverage report, stopping at the first failure. Coverage below 70% of branches fails the job. A **security** job runs alongside them: secret scan (gitleaks), static analysis (Bandit, Semgrep) and dependency audits (pip-audit, npm audit), failing on any High finding; see [security/scans/](security/scans/README.md). An **image** job also runs alongside them on every pull request. It builds the Docker image, so a broken Dockerfile fails the check, and smoke-tests the container: the page loads, `/config.js` carries the configured public key, `/api/me` returns 401 without a token, `/api/health` reports this build's version and commit, and the process runs as the non-root `pub` user. On a push to `main` it pushes the image to GitHub Container Registry as `ghcr.io/brinkw/pub-order:<commit SHA>`. Then **deploy-staging** applies the migrations to the staging database (`supabase db push`), runs [seed_staging.py](../.github/scripts/seed_staging.py) (the smoke-test account, with its old orders cleared so the SEC-03 limits never block a run), deploys that exact image to Render and waits until staging's `/api/health` reports the commit. **staging-smoke** then runs against the staging URL; production promotion refuses any commit whose staging-smoke job did not pass. **e2e** runs after backend and frontend pass, and **deliver** packages a versioned zip on every push to `main` once every job, including security, has passed, then smoke-tests that zip the same way.
 
 ## Seam map
 
@@ -144,6 +144,8 @@ Covers `get_settings` and `Settings` in [app/config.py](../backend/app/config.py
 | [`test_reads_and_trims_environment`](../backend/tests/test_config.py#L8) | The Supabase URL and key are read from the environment with surrounding spaces and newlines removed, and count as configured. |
 | [`test_missing_environment_is_not_configured`](../backend/tests/test_config.py#L19) | With neither variable set, both values are empty and Supabase counts as not configured. |
 | [`test_blank_value_is_not_configured`](../backend/tests/test_config.py#L38) ×3 | Supabase counts as not configured if the URL is blank, the key is blank, or both are. |
+| [`test_public_url_defaults_to_the_supabase_url`](../backend/tests/test_config.py#L42) | Without `SUPABASE_PUBLIC_URL`, the browser gets the same Supabase URL as the API. |
+| [`test_public_url_overrides_the_browser_url`](../backend/tests/test_config.py#L48) | With `SUPABASE_PUBLIC_URL` set (docker-compose), the API keeps its internal URL and the browser gets the public one. |
 
 ### Health check: [test_health.py](../backend/tests/test_health.py)
 
@@ -247,9 +249,11 @@ Covers [serve.py](../backend/serve.py), which runs the release artifact as one p
 
 | Test | What it checks |
 |---|---|
-| [`test_serves_the_built_frontend_at_the_root`](../backend/tests/test_serve.py#L21) | The built frontend is served at `/`. |
-| [`test_serves_the_api_under_api`](../backend/tests/test_serve.py#L28) | The API is reachable under `/api` (e.g. `/api/me` gives 401 without a token). |
-| [`test_missing_frontend_build_gives_a_clear_error`](../backend/tests/test_serve.py#L35) | Without a frontend build, it fails with a message saying how to fix it. |
+| [`test_serves_the_built_frontend_at_the_root`](../backend/tests/test_serve.py#L22) | The built frontend is served at `/`. |
+| [`test_serves_the_api_under_api`](../backend/tests/test_serve.py#L29) | The API is reachable under `/api` (e.g. `/api/me` gives 401 without a token). |
+| [`test_missing_frontend_build_gives_a_clear_error`](../backend/tests/test_serve.py#L36) | Without a frontend build, it fails with a message saying how to fix it. |
+| [`test_browser_config_uses_runtime_public_settings`](../backend/tests/test_serve.py#L46) | `/config.js` gives the browser the runtime Supabase URL and anon key, uncached, and never a test or service-role key. |
+| [`test_browser_config_prefers_the_public_supabase_url`](../backend/tests/test_serve.py#L60) | When `SUPABASE_PUBLIC_URL` is set, `/config.js` sends that URL instead of the internal one. |
 
 ## Frontend
 

@@ -208,6 +208,63 @@ jobs:
           path: frontend/playwright-report/
           retention-days: 7
 
+  # Staging: every merge to main deploys the image built above for that commit, once every
+  # test job and the security stage have passed. Migrations run first, then the staging seed,
+  # then Render pulls the image. The job waits until /api/health reports this commit.
+  deploy-staging:
+    name: deploy-staging
+    needs: [backend, frontend, e2e, security, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_URL }}
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.121.0
+      - name: Apply database migrations (staging database)
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+        run: supabase db push --db-url "$STAGING_DB_URL" --include-all --yes
+      - name: Seed staging (smoke-test account, demo kitchen account)
+        env:
+          STAGING_SUPABASE_URL: ${{ vars.STAGING_SUPABASE_URL }}
+          STAGING_SERVICE_KEY: ${{ secrets.STAGING_SERVICE_KEY }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          DEMO_KITCHEN_EMAIL: ${{ secrets.DEMO_KITCHEN_EMAIL }}
+          DEMO_KITCHEN_PASSWORD: ${{ secrets.DEMO_KITCHEN_PASSWORD }}
+        run: python3 .github/scripts/seed_staging.py
+      - name: Deploy this commit's image to Render
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: .github/scripts/render-deploy.sh "ghcr.io/brinkw/pub-order:$GITHUB_SHA"
+      - name: Wait for staging to report this commit
+        run: .github/scripts/wait-for-health.sh "${{ vars.STAGING_URL }}" "$GITHUB_SHA"
+
+  # Post-deploy smoke tests against the staging URL. Production promotion (release.yml)
+  # refuses any commit whose staging-smoke job did not pass.
+  staging-smoke:
+    name: staging-smoke
+    needs: [deploy-staging]
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Health endpoint reports this commit and a reachable database
+        run: |
+          health="$(curl -fsS "${{ vars.STAGING_URL }}/api/health")"
+          echo "$health"
+          test "$(echo "$health" | jq -r .commit)" = "$GITHUB_SHA"
+          test "$(echo "$health" | jq -r .database)" = "reachable"
+
   # Continuous delivery: every push to main (and the sprint3 tag) publishes a versioned,
   # runnable build. It only runs after every test job and the security stage have passed.
   deliver:
