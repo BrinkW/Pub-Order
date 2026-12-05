@@ -167,6 +167,8 @@ GitHub Actions builds one Docker image per commit and pushes it to GitHub Contai
 
 **Secrets** live in Render (each service's `SUPABASE_URL` and anon `SUPABASE_KEY`, and optionally `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL`) and in GitHub Environments (`staging` and `production`: the database URL, Render deploy hook and, for staging only, the service key and smoke-test account). None are in the repository. `SUPABASE_KEY` is always the public anon/publishable key.
 
+**Releasing.** Merge a pull request that bumps `VERSION` and adds the `CHANGELOG.md` section, wait for its staging smoke run to pass, then push a `v<version>` tag. [release.yml](.github/workflows/release.yml) checks the commit is on `main` and passed staging, waits for a teammate's approval, then deploys that same image to production and publishes the GitHub Release. To roll back, run the Release workflow by hand with the previous tag. The full steps and the one-time setup are in [docs/ops/release-setup.md](docs/ops/release-setup.md); the reasoning is in [ADR-002](docs/adr/adr-002-hosting-and-release.md) and the [deployment diagram](docs/diagrams/07-deployment.png).
+
 **Kitchen accounts.** Every sign-up is a student (SEC-01). Kitchen access is granted only in the database: `update public.profiles set role = 'kitchen' where user_id = (select id from auth.users where email = '<staff email>');` in that project's SQL editor.
 
 ## Team

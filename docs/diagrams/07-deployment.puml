@@ -1,0 +1,62 @@
+@startuml
+title Pub-Order Deployment (Sprint 5, release 1.0)
+left to right direction
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName SansSerif
+skinparam rectangleRoundCorner 10
+skinparam packageStyle rectangle
+
+actor "Student /\nkitchen staff" as User
+actor "Developer" as Dev
+actor "Approving\nteammate" as Approver
+
+node "GitHub" {
+  rectangle "Repository\n(main protected,\nv* tags protected)" as Repo
+  rectangle "GitHub Actions\ntests.yml: test, build image,\ndeploy staging, smoke tests\nrelease.yml: verify, approve,\npromote" as Actions
+  database "GitHub Container Registry\nghcr.io/brinkw/pub-order\n:<sha>  :main  :v1.0.0" as GHCR
+  rectangle "Environments\nstaging, production\n(per-environment secrets,\nproduction needs approval)" as Envs
+}
+
+node "Render (free tier, HTTPS)" {
+  node "pub-order-staging\n(Docker container,\nnon-root)" as RS {
+    rectangle "uvicorn serve:app\n/ = React build\n/api = FastAPI\n/api/health" as AppS
+  }
+  node "pub-order-prod\n(Docker container,\nnon-root)" as RP {
+    rectangle "uvicorn serve:app\n/ = React build\n/api = FastAPI\n/api/health" as AppP
+  }
+}
+
+node "Supabase: staging project" as SupaS {
+  rectangle "Auth" as AuthS
+  database "Postgres\n(seed data, smoke-test\naccount)" as DBS
+}
+
+node "Supabase: production project" as SupaP {
+  rectangle "Auth" as AuthP
+  database "Postgres\n(grader accounts only)" as DBP
+}
+
+Dev --> Repo : pull request, merge, v* tag
+Approver --> Envs : approves production
+Repo --> Actions : triggers
+Actions --> GHCR : push image per commit
+Actions --> DBS : supabase db push, seed
+Actions --> DBP : supabase db push
+Actions --> RS : deploy hook (image :<sha>)
+Actions --> RP : deploy hook (image :v*)
+RS ..> GHCR : pulls
+RP ..> GHCR : pulls
+AppS --> AuthS : verify tokens
+AppS --> DBS : PostgREST (RLS)
+AppP --> AuthP : verify tokens
+AppP --> DBP : PostgREST (RLS)
+User --> AppP : https://pub-order-prod.onrender.com
+User ..> AuthP : sign in (browser)
+
+legend bottom
+  Build once, deploy many: production runs the exact image that passed staging's smoke tests.
+  Each environment has its own Supabase project and keys; secrets live in Render and GitHub Environments, never in the repo.
+  Locally, docker compose runs the same image with Postgres, Auth, PostgREST and an nginx gateway (no Realtime).
+endlegend
+@enduml

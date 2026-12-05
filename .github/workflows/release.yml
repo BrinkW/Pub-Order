@@ -1,0 +1,161 @@
+name: Release
+
+# Production promotion. Pushing a v* tag (or running this workflow by hand with a tag, to roll
+# back or re-promote) deploys the image that already passed on staging for that commit:
+#   verify  - the commit is on main, VERSION matches the tag, its image exists in GHCR, and its
+#             staging-smoke job passed. A failed smoke run stops the release here.
+#   promote - waits for a teammate to approve (GitHub Environment "production"), then tags the
+#             image with the version, migrates the production database, deploys, checks
+#             /api/health, and publishes the GitHub Release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy (for example v1.0.0). Use an earlier tag to roll back.
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/brinkw/pub-order
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Resolve the release
+        id: release
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::$TAG is not a vMAJOR.MINOR.PATCH release tag"
+            exit 1
+          fi
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          sha="$(git rev-list -n 1 "$TAG")"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Releasing $TAG = $sha"
+      - name: The commit is on main
+        env:
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          git merge-base --is-ancestor "$SHA" origin/main || {
+            echo "::error::$SHA is not on main. Only commits merged to main can be released."
+            exit 1
+          }
+      - name: VERSION matches the tag
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          version="$(git show "$SHA:VERSION" | tr -d '[:space:]')"
+          test "v$version" = "$TAG" || {
+            echo "::error::VERSION at $SHA is $version, but the tag is $TAG. Bump VERSION in a PR first."
+            exit 1
+          }
+      - name: The image for this commit exists
+        env:
+          SHA: ${{ steps.release.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools inspect "$IMAGE:$SHA"
+      - name: Staging smoke tests passed for this commit
+        env:
+          SHA: ${{ steps.release.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=20" \
+            --jq '.workflow_runs[].id')"
+          for run in $runs; do
+            result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+              --jq '.jobs[] | select(.name == "staging-smoke") | .conclusion')"
+            echo "Tests run $run: staging-smoke = ${result:-not run}"
+            if [ "$result" = "success" ]; then
+              exit 0
+            fi
+          done
+          echo "::error::No passing staging-smoke run for $SHA. Promotion is blocked until staging is green."
+          exit 1
+
+  promote:
+    name: promote
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    environment:
+      name: production
+      url: ${{ vars.PROD_URL }}
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    env:
+      TAG: ${{ needs.verify.outputs.tag }}
+      SHA: ${{ needs.verify.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+      - name: Tag the tested image with the version (no rebuild)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$TAG" "$IMAGE:$SHA"
+      - uses: supabase/setup-cli@v3
+        if: github.event_name == 'push'
+        with:
+          version: 2.121.0
+      # Migrations only move forward. A rollback (manual run with an older tag) leaves the
+      # database as it is; see docs/ops/release-setup.md for what to do if a migration is bad.
+      - name: Apply database migrations (production database)
+        if: github.event_name == 'push'
+        env:
+          PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+        run: supabase db push --db-url "$PROD_DB_URL" --include-all --yes
+      - name: Deploy the image to Render
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: .github/scripts/render-deploy.sh "$IMAGE:$TAG"
+      - name: Wait for production to report this commit
+        env:
+          PROD_URL: ${{ vars.PROD_URL }}
+        run: .github/scripts/wait-for-health.sh "$PROD_URL" "$SHA"
+      - name: Publish the GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          # This version's section of CHANGELOG.md (Keep a Changelog headings: ## [1.0.0] - date).
+          awk -v heading="## [$version]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && index($0, "## [") == 1 { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md 2>/dev/null || true
+          if [ ! -s notes.md ]; then
+            echo "Release $TAG. See CHANGELOG.md." > notes.md
+          fi
+          printf '\n---\nImage: `%s:%s` (built from %s and tested on staging).\n' "$IMAGE" "$TAG" "$SHA" >> notes.md
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" --verify-tag --title "Pub-Order $TAG" --notes-file notes.md $prerelease
