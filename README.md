@@ -52,6 +52,8 @@ Before using the app, apply the migrations in `supabase/migrations/` once, in fi
 
 **Order history (US2).** `GET /api/orders` returns the signed-in student's orders newest first, at most 100 per request. Pass `limit` (1–100) and `before` (the `createdAt` of the oldest order you already have) to page back; the My orders page loads 20 at a time with "Load older orders".
 
+**Queue and wait estimate (US-34).** The menu shows how many orders are still Received or Preparing and an approximate wait, refreshed every 10 seconds. `GET /api/queue` is public and returns only `ordersInQueue` and `estimatedWaitMinutes`; it never exposes an order or student. The first estimate is five minutes per active order and is labeled as an estimate, not a promised pickup time. Apply `202612060001_queue_snapshot.sql` before using it.
+
 **Student notifications (US4).** When staff move an order to Preparing or Ready, the student sees a notice in the corner of any page, and a browser notification too if they turned on browser alerts from the order page. Updates arrive over Supabase Realtime; apply `202611120004_order_realtime.sql` so the `orders` table is published (row-level security still limits each student to their own orders). If Realtime isn't available, the app polls every 15 seconds while an order is in progress. Each status change notifies once.
 
 **Order again (US-29).** Finished orders in My orders, and on their own page, have an Order again button. It rebuilds the order from today's menu (same swipes, items and customizations), leaves out anything sold out or no longer on the menu and says which, then opens review, or the step that needs a replacement. It's placed as a new order.
