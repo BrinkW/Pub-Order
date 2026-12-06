@@ -1,4 +1,4 @@
-# Production image: builds the frontend, then serves it and the API from one process
+# Production image (multi-stage): builds the frontend, then serves it and the API from one process
 # (backend/serve.py). Supabase settings come from SUPABASE_URL / SUPABASE_KEY at runtime.
 
 FROM node:24-slim AS web
@@ -9,8 +9,13 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM python:3.12-slim
+# CI passes the release version (VERSION file) and commit SHA; /api/health reports them.
+ARG APP_VERSION=dev
+ARG APP_COMMIT=dev
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    APP_VERSION=$APP_VERSION \
+    APP_COMMIT=$APP_COMMIT
 WORKDIR /app/backend
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt

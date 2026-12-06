@@ -3,7 +3,7 @@
 This page lists every automated test in the project: where it is and what it checks. For how to run the tests, see [Running tests](../README.md#running-tests) in the README.
 
 **Totals:**
-- **Backend (pytest):** 109 tests: 81 unit, 28 integration
+- **Backend (pytest):** 180 tests: 142 unit, 38 integration
 - **Frontend (Vitest + React Testing Library):** 206 tests: 188 unit and component, 18 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
@@ -19,7 +19,7 @@ Tests marked "×N" run once per input listed.
 
 **Integration tests never touch the team's hosted Supabase.** CI starts a throwaway local Supabase with [start-local-supabase.sh](../.github/scripts/start-local-supabase.sh): Postgres, Auth and the REST API in Docker, with `supabase/migrations` applied and a test user created. Without it, the integration tests and the real-backend E2E journeys are skipped locally. In CI, a skipped one counts as a failure (`PUB_ORDER_REQUIRE_INTEGRATION=1`), so a broken setup can't pass quietly.
 
-GitHub Actions ([.github/workflows/tests.yml](../.github/workflows/tests.yml)) runs on every pull request and every push to `main`. The **backend** and **frontend** jobs run install → lint → type check → unit tests → integration tests → coverage report, stopping at the first failure. Coverage below 70% of branches fails the job. A **security** job runs alongside them: secret scan (gitleaks), static analysis (Bandit, Semgrep) and dependency audits (pip-audit, npm audit), failing on any High finding; see [security/scans/](security/scans/README.md). **e2e** runs after backend and frontend pass, and **deliver** packages a versioned build on every push to `main` once every job, including security, has passed. It smoke-tests both the zip and the Docker image that Render deploys to staging: the page loads, `/config.js` carries the configured public key, and `/api/me` returns 401 without a token.
+GitHub Actions ([.github/workflows/tests.yml](../.github/workflows/tests.yml)) runs on every pull request and every push to `main`. The **backend** and **frontend** jobs run install → lint → type check → unit tests → integration tests → coverage report, stopping at the first failure. Coverage below 70% of branches fails the job. A **security** job runs alongside them: secret scan (gitleaks), static analysis (Bandit, Semgrep) and dependency audits (pip-audit, npm audit), failing on any High finding; see [security/scans/](security/scans/README.md). An **image** job also runs alongside them on every pull request. It builds the Docker image, so a broken Dockerfile fails the check, and smoke-tests the container: the page loads, `/config.js` carries the configured public key, `/api/me` returns 401 without a token, `/api/health` reports this build's version and commit, and the process runs as the non-root `pub` user. On a push to `main` it pushes the image to GitHub Container Registry as `ghcr.io/brinkw/pub-order:<commit SHA>`. **e2e** runs after backend and frontend pass, and **deliver** packages a versioned zip on every push to `main` once every job, including security, has passed, then smoke-tests that zip the same way.
 
 ## Seam map
 
@@ -144,6 +144,16 @@ Covers `get_settings` and `Settings` in [app/config.py](../backend/app/config.py
 | [`test_reads_and_trims_environment`](../backend/tests/test_config.py#L8) | The Supabase URL and key are read from the environment with surrounding spaces and newlines removed, and count as configured. |
 | [`test_missing_environment_is_not_configured`](../backend/tests/test_config.py#L19) | With neither variable set, both values are empty and Supabase counts as not configured. |
 | [`test_blank_value_is_not_configured`](../backend/tests/test_config.py#L38) ×3 | Supabase counts as not configured if the URL is blank, the key is blank, or both are. |
+
+### Health check: [test_health.py](../backend/tests/test_health.py)
+
+Covers `GET /health` in [app/health.py](../backend/app/health.py), served at `/api/health`. The host's health check and the release pipeline use it to confirm which build is running. Supabase is faked.
+
+| Test | What it checks |
+|---|---|
+| [`test_reports_version_commit_and_reachable_database`](../backend/tests/test_health.py#L28) | With the database reachable it returns 200 with `status: ok`, the `APP_VERSION` and `APP_COMMIT` baked into the image, and `database: reachable`. It reads one public menu row with the anon key and a 3-second timeout, and the response is never cached. |
+| [`test_unreachable_database_gives_503`](../backend/tests/test_health.py#L58) ×3 | A connection error, a timeout or a server error gives 503 with `status: degraded` and `database: unreachable`, and still reports the commit. |
+| [`test_missing_supabase_settings_skip_the_database_call`](../backend/tests/test_health.py#L69) | Without Supabase settings it doesn't call out at all, returns 503, and reports `dev` for the version and commit. |
 
 ### CORS: [test_cors.py](../backend/tests/test_cors.py)
 
