@@ -41,10 +41,12 @@ How staging and production are wired, the one-time setup, and the exact steps to
 After the first merge pushes an image, open the `pub-order` package (profile → Packages) and set **Package settings → Change visibility → Public**. That lets Render pull without credentials. Under **Manage Actions access**, check that this repository has write access.
 
 ### 3. Render
-1. **New → Blueprint**, pick this repository. [render.yaml](../../render.yaml) creates `pub-order-staging` and `pub-order-prod`, both image-backed with auto-deploy off.
+Create both services by hand, after the GHCR package is public. They must exist before the first staging deploy, because that deploy needs the staging hook. [render.yaml](../../render.yaml) records the same settings.
+1. **New → Web Service → Existing Image**, image `ghcr.io/brinkw/pub-order:main` (no credentials). Name `pub-order-staging` or `pub-order-prod`, region Ohio, Free instance, **Health Check Path** `/api/health`, auto-deploy off.
 2. In each service's **Environment** tab, set `SUPABASE_URL` and `SUPABASE_KEY` (that project's anon key). You can also set `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL`.
 3. In each service's **Settings → Deploy Hook**, copy the hook URL.
-4. Suspend the old Sprint 4 `pub-order` service (it builds from source), or delete it.
+4. Production's first deploy fails its health check because its database is still empty. The first release runs the migrations before deploying, which fixes it.
+5. If the Sprint 4 `pub-order` service came from a Blueprint, turn off that Blueprint's auto-sync or delete it (keeping the service), so Render doesn't create duplicate services from the new `render.yaml`. Once staging deploys from the pipeline, suspend or delete the old service (it builds from source).
 
 ### 4. GitHub Environments (Settings → Environments)
 - **staging**:
