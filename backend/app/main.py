@@ -4,10 +4,12 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from app.auth import bearer, get_current_user
 from app.crowd import router as crowd_router
+from app.health import router as health_router
 from app.menu import router as menu_router
 from app.notifications import router as notifications_router
 from app.orders import access_token, fetch_role
 from app.orders import router as orders_router
+from app.queue import router as queue_router
 from app.security_log import log_refused_requests
 
 app = FastAPI()
@@ -15,6 +17,8 @@ app.include_router(menu_router)
 app.include_router(orders_router)
 app.include_router(crowd_router)
 app.include_router(notifications_router)
+app.include_router(health_router)
+app.include_router(queue_router)
 app.middleware("http")(log_refused_requests)
 
 app.add_middleware(

@@ -67,6 +67,25 @@ def stored_status(admin, order_id):
     return admin.table("orders").select("status").eq("id", order_id).execute().data[0]["status"]
 
 
+def active_queue_size(admin):
+    rows = admin.table("orders").select("id").in_("status", ["Received", "Preparing"]).execute().data
+    return len(rows)
+
+
+def test_public_queue_estimate_counts_only_orders_still_waiting(client, admin, order):
+    """US-34: the public result is aggregate-only and stops counting an order once it is Ready."""
+    waiting = active_queue_size(admin)
+
+    response = client.get("/queue")
+
+    assert response.status_code == 200
+    assert response.json() == {"ordersInQueue": waiting, "estimatedWaitMinutes": waiting * 5}
+
+    admin.table("orders").update({"status": "Ready"}).eq("id", order["id"]).execute()
+    ready = client.get("/queue")
+    assert ready.json() == {"ordersInQueue": waiting - 1, "estimatedWaitMinutes": (waiting - 1) * 5}
+
+
 def test_confirmation_reads_back_the_saved_order(client, student, order):
     """US4: refreshing the confirmation page re-reads exactly the order that was saved."""
     response = client.get(f"/orders/{order['id']}", headers=headers(student[0]))
