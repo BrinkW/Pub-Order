@@ -70,6 +70,7 @@
 .menu-item-label-preference { color: #365c3e; background: #e7f1e8; }
 .menu-item-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 18px 0 8px; }
 .menu-item > p.menu-item-portion { text-transform: uppercase; letter-spacing: .06em; font-size: 11px; margin: 0 0 16px; }
+.menu-item > p.menu-item-stock { margin: -8px 0 16px; color: var(--muted); font-weight: 800; }
 .menu-item-heading h2 { font-size: 20px; line-height: 1.25; margin: 0; font-weight: 600; }
 .menu-info { flex: none; width: 32px; height: 32px; margin-top: 2px; border: 1px solid var(--line); border-radius: 100%; background: transparent; color: var(--gold-deep); display: grid; place-items: center; }
 .menu-info:hover { background: #f3e6cc; }

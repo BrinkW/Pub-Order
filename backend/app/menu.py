@@ -14,6 +14,7 @@ Marker = Literal[
     "Vegan", "Vegetarian",
 ]
 StrictQuantity = Annotated[int, Field(strict=True, ge=1, le=10)]
+StockCount = Annotated[int, Field(strict=True, ge=0, le=10)]
 
 
 class MenuItem(BaseModel):
@@ -27,15 +28,18 @@ class MenuItem(BaseModel):
     markers: list[Marker] = Field(default_factory=list, max_length=16)
     image: str = ""
     available: bool
+    stockCount: StockCount = 10
 
 
 def load_menu() -> list[MenuItem]:
     try:
         response = get_supabase().table("menu_items").select(
-            "id,name,category,swipe_type,description,portion,label,markers,image,available"
+            "id,name,category,swipe_type,description,portion,label,markers,image,available,stock_count"
         ).order("sort_order").execute()
         rows = cast(list[dict[str, Any]], response.data)
-        return [MenuItem.model_validate({**row, "swipeType": row["swipe_type"]}) for row in rows]
+        return [MenuItem.model_validate({
+            **row, "swipeType": row["swipe_type"], "stockCount": row.get("stock_count", 10),
+        }) for row in rows]
     except Exception as exc:
         # Do not leak database details or credentials to the browser.
         raise HTTPException(503, "Menu is temporarily unavailable. Please try again.") from exc
@@ -106,6 +110,12 @@ def review_cart(cart: CheckoutRequest) -> dict[str, Any]:
                 "id": current.id,
                 "code": "unavailable",
                 "message": f"{current.name} is sold out. Pick something else.",
+            })
+        elif requested.quantity > current.stockCount:
+            issues.append({
+                "id": current.id,
+                "code": "unavailable",
+                "message": f"Only {current.stockCount} {current.name} left. Lower the quantity or pick something else.",
             })
         if current.swipeType != requested.expectedSwipeType:
             issues.append({

@@ -112,6 +112,10 @@ begin
     raise exception 'Kitchen sold-out change was not stored';
   end if;
   perform public.set_item_availability('pub-burger', true);
+  perform public.restock_item('pub-burger');
+  if (select stock_count from public.menu_items where id = 'pub-burger') <> 10 then
+    raise exception 'Kitchen restock did not restore the default stock';
+  end if;
   perform public.set_crowd_level('busy');
   if (select level from public.crowd_status where id = true) <> 'busy' then
     raise exception 'Kitchen crowd change was not stored';
@@ -130,6 +134,11 @@ begin
   begin
     perform public.set_item_availability('pub-burger', false);
     raise exception 'A student was allowed to mark an item sold out';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.restock_item('pub-burger');
+    raise exception 'A student was allowed to restock an item';
   exception when insufficient_privilege then null;
   end;
 end $$;

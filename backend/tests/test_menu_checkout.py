@@ -11,7 +11,7 @@ from app.main import app
 
 @pytest.fixture
 def catalog():
-    return [dict(id=id, name=name, category=kind, swipe_type=kind, available=True)
+    return [dict(id=id, name=name, category=kind, swipe_type=kind, available=True, stock_count=10)
             for id, name, kind in [("burger", "Burger", "Entry"), ("fries", "Fries", "Side"), ("tea", "Tea", "Drink")]]
 
 
@@ -42,7 +42,7 @@ def test_public_menu_reads_database_and_maps_fields(client, database):
     assert response.status_code == 200
     assert response.json()[0] == dict(
         id="burger", name="Burger", category="Entry", swipeType="Entry", available=True,
-        description="", portion="", label="", markers=[], image="",
+        description="", portion="", label="", markers=[], image="", stockCount=10,
     )
     database.table.assert_called_once_with('menu_items')
 
@@ -143,6 +143,22 @@ def test_complete_two_swipe_meal(client, database, signed_in, cart):
     for item in cart['items']:
         item['quantity'] = 2
     assert client.post('/checkout/review', json=cart).json()['canSubmit'] is True
+
+
+def test_review_blocks_a_quantity_larger_than_current_stock(client, database, catalog, signed_in, cart):
+    catalog[0]['stock_count'] = 0
+    catalog[0]['available'] = False
+    body = client.post('/checkout/review', json=cart).json()
+    assert body['canSubmit'] is False
+    assert body['issues'][0]['message'] == 'Burger is sold out. Pick something else.'
+
+    catalog[0]['stock_count'] = 1
+    catalog[0]['available'] = True
+    cart['swipes'] = 2
+    for item in cart['items']:
+        item['quantity'] = 2
+    body = client.post('/checkout/review', json=cart).json()
+    assert any(issue['message'].startswith('Only 1 Burger left') for issue in body['issues'])
 
 
 def test_a_meal_can_skip_the_side(client, database, signed_in, cart):

@@ -23,6 +23,17 @@ begin
   if exists (select 1 from public.menu_items where markers is null) then
     raise exception 'Every menu item must have a marker array';
   end if;
+  if exists (select 1 from public.menu_items where stock_count <> 10 or not available) then
+    raise exception 'Every seeded menu item must start with 10 in stock';
+  end if;
+  update public.menu_items set stock_count = 0 where id = 'pub-burger';
+  if (select available from public.menu_items where id = 'pub-burger') then
+    raise exception 'Zero stock must mark an item unavailable';
+  end if;
+  update public.menu_items set available = true where id = 'pub-burger';
+  if (select stock_count from public.menu_items where id = 'pub-burger') <> 10 then
+    raise exception 'Making an item available must restore the default stock';
+  end if;
   begin
     insert into public.menu_items (id, name, category, swipe_type) values ('bad', 'Bad', 'Test', 'Other');
     raise exception 'Invalid meal category was accepted';

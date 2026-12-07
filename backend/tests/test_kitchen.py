@@ -123,6 +123,25 @@ def test_kitchen_can_mark_an_item_sold_out(client, database, signed_in, monkeypa
     assert database.rpc_calls == [("set_item_availability", {"p_id": "pub-burger", "p_available": False})]
 
 
+def test_a_student_cannot_restock_an_item(client, database, signed_in, monkeypatch):
+    monkeypatch.setattr(orders, "fetch_role", lambda token, user_id: "student")
+
+    response = client.post("/menu/pub-burger/restock", headers=HEADERS)
+
+    assert response.status_code == 403
+    assert database.rpc_calls == []
+
+
+def test_kitchen_can_restock_an_item_to_the_default(client, database, signed_in, monkeypatch):
+    monkeypatch.setattr(orders, "fetch_role", lambda token, user_id: "kitchen")
+
+    response = client.post("/menu/pub-burger/restock", headers=HEADERS)
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "pub-burger", "available": True, "stockCount": 10}
+    assert database.rpc_calls == [("restock_item", {"p_id": "pub-burger"})]
+
+
 def test_sign_in_stays_a_student_until_the_role_table_exists(client, fake_auth, monkeypatch):
     fake_auth.result = SimpleNamespace(user=SimpleNamespace(id="user-1", email="student@vanderbilt.edu"))
 

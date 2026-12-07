@@ -12,9 +12,9 @@ vi.mock('./CrowdMeter.jsx', () => ({ CrowdMeter: () => null, CrowdMeterControls:
 vi.mock('./supabase.js', () => ({ getSupabase: vi.fn() }));
 
 const catalog = [
-  { id: 'burger', name: 'Burger', category: 'Grill Main', swipeType: 'Entry', available: true, description: '', label: '' },
-  { id: 'fries', name: 'Fries', category: 'Sides', swipeType: 'Side', available: true, description: '', label: '' },
-  { id: 'tea', name: 'Tea', category: 'Drinks', swipeType: 'Drink', available: true, description: '', label: '' },
+  { id: 'burger', name: 'Burger', category: 'Grill Main', swipeType: 'Entry', available: true, stockCount: 10, description: '', label: '' },
+  { id: 'fries', name: 'Fries', category: 'Sides', swipeType: 'Side', available: true, stockCount: 10, description: '', label: '' },
+  { id: 'tea', name: 'Tea', category: 'Drinks', swipeType: 'Drink', available: true, stockCount: 10, description: '', label: '' },
 ];
 const meal = { swipes: 1, items: { burger: 1, fries: 1, tea: 1 }, reviewedTypes: { burger: 'Entry', fries: 'Side', tea: 'Drink' } };
 const order = {

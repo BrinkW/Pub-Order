@@ -14,7 +14,7 @@ vi.mock('./supabase.js', () => ({
 }));
 
 const EMAIL = 'student@vanderbilt.edu';
-const catalog = MENU_ITEMS.map((item) => ({ ...item, available: true }));
+const catalog = MENU_ITEMS.map((item) => ({ ...item, available: true, stockCount: 10 }));
 let auth;
 let meResponse;
 
