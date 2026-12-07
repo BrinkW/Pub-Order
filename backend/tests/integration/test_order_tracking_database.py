@@ -19,6 +19,7 @@ from supabase import create_client
 # Shared helpers and settings from the US3 order integration tests.
 from test_orders_database import IS_LOCAL, SERVICE_KEY, SETTINGS, TEST_EMAIL, TEST_PASSWORD, place, sign_in
 
+from app import queue
 from app.orders import user_client
 
 pytestmark = [
@@ -82,6 +83,7 @@ def test_public_queue_estimate_counts_only_orders_still_waiting(client, admin, o
     assert response.json() == {"ordersInQueue": waiting, "estimatedWaitMinutes": waiting * 5}
 
     admin.table("orders").update({"status": "Ready"}).eq("id", order["id"]).execute()
+    queue._clear_queue_cache()  # Simulate the five-second TTL ending before reading the update.
     ready = client.get("/queue")
     assert ready.json() == {"ordersInQueue": waiting - 1, "estimatedWaitMinutes": (waiting - 1) * 5}
 
