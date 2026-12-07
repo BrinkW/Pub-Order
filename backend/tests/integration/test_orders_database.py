@@ -155,6 +155,36 @@ def test_unavailable_item_is_refused_and_nothing_is_stored(client, admin, studen
     assert stored_orders(admin, key) == []
 
 
+def test_ordering_and_selling_out_the_same_item_finish_consistently(
+    client, admin, fresh_student, restore_burger,
+):
+    """US-36: concurrent order and stock changes serialize on the selected menu row."""
+    token, _ = fresh_student
+    key = str(uuid4())
+    start = Barrier(2)
+
+    def order_now():
+        start.wait()
+        return place(client, token, key)
+
+    def sell_out():
+        start.wait()
+        return admin.table("menu_items").update({"available": False}).eq("id", "pub-burger").execute()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        order_result = pool.submit(order_now)
+        stock_result = pool.submit(sell_out)
+        response = order_result.result()
+        stock_result.result()
+
+    assert response.status_code in {201, 409}
+    assert admin.table("menu_items").select("available").eq("id", "pub-burger").single().execute().data == {
+        "available": False,
+    }
+    saved = stored_orders(admin, key)
+    assert len(saved) == (1 if response.status_code == 201 else 0)
+
+
 def test_guest_cannot_place_an_order(client, admin):
     key = str(uuid4())
 
