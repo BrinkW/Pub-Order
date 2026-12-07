@@ -3,7 +3,8 @@
 Each 401 (not signed in, or a bad token) and 403 (signed in, but not allowed, like a student
 calling a kitchen route) is logged with the method, path and client address only. Headers,
 query strings and bodies are never logged, so access tokens and passwords can't end up in the
-logs. Failed sign-ins happen in Supabase Auth, not here, and show up in Supabase's auth logs.
+logs. Each line also carries the request ID (app/logs.py), so a refusal can be traced. Failed
+sign-ins happen in Supabase Auth, not here, and show up in Supabase's auth logs.
 """
 
 from __future__ import annotations
@@ -25,5 +26,6 @@ async def log_refused_requests(request: Request, call_next: Callable[[Request], 
         logger.warning(
             "refused request: status=%s reason=%s method=%s path=%s client=%s",
             response.status_code, reason, request.method, request.url.path, client,
+            extra={"event": "refused_request", "status": response.status_code, "client": client},
         )
     return response
