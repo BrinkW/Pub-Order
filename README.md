@@ -22,12 +22,20 @@ Menu markers were verified against Vanderbilt NetNutrition for The Pub at Overcu
 
 ## User guide
 
-1. Sign in with a Vanderbilt email. On the hosted app, confirm a new account using the email link.
-2. Browse the menu, check the dietary markers and crowd level, and choose items for your meal. Review the cart before placing the order.
+1. Choose **Browse menu** to see what's available, or sign in with a Vanderbilt email. On the hosted app, confirm a new account using the email link.
+2. Choose an entrée and a drink, with an optional side. Review your meal and select **Place order**. If you started as a guest, you can sign in without losing your cart.
+
+   ![Student menu with the crowd meter, meal-swipe steps, and cart](docs/screenshots/student-menu.png)
+
 3. Open **My orders** to track pickup status, cancel an order that is still **Received**, or use **Order again** on a completed order.
+
+   ![Student order detail with the pickup status timeline and meal summary](docs/screenshots/order-tracking.png)
+
 4. With a kitchen account, open **Kitchen** to view incoming orders, update pickup status, and manage item availability and the crowd level.
 
-Graders can use the student and kitchen demo accounts provided with the course submission. Shared account passwords are distributed through the course submission.
+   ![Kitchen dashboard with crowd-level controls and open orders](docs/screenshots/kitchen-dashboard.png)
+
+The course submission includes sign-in details for the production student and kitchen demo accounts.
 
 ## Tech Stack
 
@@ -75,9 +83,9 @@ Local data lives in a Docker volume; `docker compose down -v` deletes it. The lo
 
 First, copy `.env.example` to `.env` in the repo root and fill in the Supabase URL and anon key.
 
-Before using the app, apply the migrations in `supabase/migrations/` once, in filename order, to the intended Supabase project: `202610120001_menu_items.sql` (the menu) and then `202610180001_orders.sql` (orders). See [Hamayun’s US1/US2 walkthrough](docs/hamayun-us1-us2.md) for setup, the meal-swipe rules, API contract, tests, and the US3 handoff.
+Before using the app, apply every SQL migration in [`supabase/migrations/`](supabase/migrations/) in filename order to your development Supabase project. The hosted staging and production deployments apply their migrations through CI.
 
-**Order history (US2).** `GET /api/orders` returns the signed-in student's orders newest first, at most 100 per request. Pass `limit` (1–100) and `before` (the `createdAt` of the oldest order you already have) to page back; the My orders page loads 20 at a time with "Load older orders".
+**Order history.** `GET /api/orders` returns the signed-in student's orders newest first, at most 100 per request. To page back, pass `limit` (1–100), `before` (the oldest order's `createdAt`), and `beforeId` (that order's ID). **My orders** loads 20 at a time with **Load older orders**.
 
 **Student notifications (US4).** When staff move an order to Preparing or Ready, the student sees a notice in the corner of any page, and a browser notification too if they turned on browser alerts from the order page. Updates arrive over Supabase Realtime; apply `202611120004_order_realtime.sql` so the `orders` table is published (row-level security still limits each student to their own orders). If Realtime isn't available, the app polls every 15 seconds while an order is in progress. Each status change notifies once.
 
@@ -151,8 +159,8 @@ npm run test:e2e    # starts the dev server itself (and the backend when a test 
 - **security:** in parallel with the test jobs, scans for secrets in the whole git history (gitleaks), runs static analysis (Bandit for Python, Semgrep for Python and JavaScript) and audits dependencies (`pip-audit`, `npm audit --audit-level=high`). Every scan runs even if an earlier one fails, and any High finding fails the check. Scanner versions are pinned in `backend/requirements-security.txt`; known false positives are listed with reasons in `.gitleaksignore`. Results and triage: [docs/security/scans/](docs/security/scans/README.md).
 - **e2e:** browser tests against the real stack after both pass.
 - **image:** on every pull request, builds the Docker image (a broken Dockerfile fails the check) and smoke-tests the container. On a push to `main` it pushes the image to GitHub Container Registry as `ghcr.io/brinkw/pub-order:<commit SHA>`.
-- **deploy-staging** and **staging-smoke:** on every push to `main`, after every other job passes: apply migrations to the staging database, seed it, deploy that commit's image to staging and wait for `/api/health` to report the commit, then run the smoke tests against the staging URL (see [Deploy](#deploy)). Runs for pushes to `main` go one at a time in merge order, so the next merge can't change staging while a smoke run is testing it.
-- **deliver:** after the test jobs and the security job pass, on every push to `main`, packages a versioned, runnable build (`pub-order-0.3.<run>-<commit>.zip`, run with `uvicorn serve:app`) as a workflow artifact. Pushing a `sprint3` tag also publishes it as a GitHub Release.
+- **deploy-staging** and **staging-smoke:** on pushes to `main`, after the backend, frontend, end-to-end, security, and image jobs pass, CI migrates and seeds staging, deploys the commit's image, waits for `/api/health` to report the commit, and runs the staging smoke checks. Staging runs are queued so one deploy cannot replace the image another run is checking.
+- **deliver:** separately packages a runnable ZIP as an Actions artifact. [Production releases](#deploy) use the tested container image.
 
 Packaged builds read the Supabase URL and public anon/publishable key from the root `.env` at server startup and expose those public values through `/config.js`. No GitHub build secrets or frontend rebuild are needed. Never use a service-role key as `SUPABASE_KEY`. Apply the included `migrations/` SQL files in filename order to the configured project before use.
 
@@ -167,15 +175,15 @@ There are two environments on [Render](https://render.com), each with its own Su
 | | Staging | Production |
 |---|---|---|
 | URL | https://pub-order-staging.onrender.com | https://pub-order-prod.onrender.com |
-| Deployed | Automatically, on every merge to `main` (`deploy-staging` job) | Only from a `v*` release tag, after a teammate approves |
+| Deployed | Automatically after checks pass on `main` (`deploy-staging` job) | From an approved `v*` release tag, with manual rollback to a previous release |
 | What runs | The image built for that commit | The same image that passed on staging (never rebuilt) |
 | Database | Staging Supabase project, with seed data and a smoke-test account | Production Supabase project, with only the grader accounts |
 
-GitHub Actions builds one Docker image per commit and pushes it to GitHub Container Registry. Render never builds anything: each service deploys an exact image through its deploy hook ([render.yaml](render.yaml), [render-deploy.sh](.github/scripts/render-deploy.sh)). Database migrations run in the pipeline (`supabase db push`) before each deploy, never by hand. Nobody deploys from a laptop. Free instances sleep after 15 minutes idle, so open the site a minute before a demo.
+GitHub Actions publishes a Docker image for each successful build on `main`. Render deploys the specified image through its deploy hook ([render.yaml](render.yaml), [render-deploy.sh](.github/scripts/render-deploy.sh)). The staging deployment and production promotion apply migrations in CI with `supabase db push`. A rollback redeploys an earlier image and leaves the database schema in place. Free instances sleep after 15 minutes idle, so open the site a minute before a demo.
 
 **Secrets** live in Render (each service's `SUPABASE_URL` and anon `SUPABASE_KEY`, and optionally `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL`) and in GitHub Environments (`staging` and `production`: the database URL, Render deploy hook and, for staging only, the service key and smoke-test account). None are in the repository. `SUPABASE_KEY` is always the public anon/publishable key.
 
-**Releasing.** Merge a pull request that bumps `VERSION` and adds the `CHANGELOG.md` section, wait for its staging smoke run to pass, then push a `v<version>` tag. [release.yml](.github/workflows/release.yml) checks the commit is on `main` and passed staging, waits for a teammate's approval, then deploys that same image to production and publishes the GitHub Release. To roll back, run the Release workflow by hand with the previous tag. The full steps and the one-time setup are in [docs/ops/release-setup.md](docs/ops/release-setup.md); the reasoning is in [ADR-002](docs/adr/adr-002-hosting-and-release.md) and the [deployment diagram](docs/diagrams/07-deployment.png).
+**Releasing.** Merge a pull request that bumps `VERSION` and adds its `CHANGELOG.md` section. After staging smoke tests pass, tag that exact commit with `v<version>`. The Release workflow verifies the commit, waits for teammate approval, deploys the tested image to production, and publishes the GitHub Release. For promotion and rollback steps, see the [operations runbook](docs/ops/RUNBOOK.md). For one-time configuration and hosting decisions, see the [release setup](docs/ops/release-setup.md), [hosting ADR](docs/adr/adr-002-hosting-and-release.md), and [deployment diagram](docs/diagrams/07-deployment.png).
 
 **Kitchen accounts.** Every sign-up is a student (SEC-01). Kitchen access is granted only in the database: `update public.profiles set role = 'kitchen' where user_id = (select id from auth.users where email = '<staff email>');` in that project's SQL editor.
 
@@ -186,7 +194,6 @@ This project is being developed as a group project at Vanderbilt University.
 ## Release notes and operations
 
 - [Changelog](CHANGELOG.md)
-- [Operations runbook](docs/ops/RUNBOOK.md)
 - [Published releases](https://github.com/BrinkW/Pub-Order/releases)
 
 ## Future work
