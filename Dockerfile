@@ -27,5 +27,6 @@ RUN useradd --no-create-home --shell /usr/sbin/nologin pub
 USER pub
 EXPOSE 8000
 # Render sets PORT; locally it defaults to 8000. Proxy headers let the app see the
-# original https scheme behind Render's load balancer.
-CMD ["sh", "-c", "exec uvicorn serve:app --host 0.0.0.0 --port \"${PORT:-8000}\" --proxy-headers --forwarded-allow-ips='*'"]
+# original https scheme behind Render's load balancer. Uvicorn's own access log is off because
+# the app writes its own JSON access line with a request ID for every API call (app/logs.py).
+CMD ["sh", "-c", "exec uvicorn serve:app --host 0.0.0.0 --port \"${PORT:-8000}\" --proxy-headers --forwarded-allow-ips='*' --no-access-log"]
