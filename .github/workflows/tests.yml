@@ -9,6 +9,15 @@ on:
 permissions:
   contents: read
 
+# Runs for pushes to main go one at a time, in merge order, so one run's deploy-staging and
+# staging-smoke finish before the next run can migrate, re-seed or redeploy staging. queue: max
+# keeps every waiting run (up to 100) instead of cancelling all but the newest, so every merge
+# is staged. Pull request and tag runs each get their own group and never wait.
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main-staging' || format('tests-{0}', github.run_id) }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   # Stages run in order and stop at the first failure:
   # install → lint → type check → unit tests → integration tests → coverage report.
@@ -211,6 +220,7 @@ jobs:
   # Staging: every merge to main deploys the image built above for that commit, once every
   # test job and the security stage have passed. Migrations run first, then the staging seed,
   # then Render pulls the image. The job waits until /api/health reports this commit.
+  # The workflow-level concurrency group keeps this and staging-smoke under one lock.
   deploy-staging:
     name: deploy-staging
     needs: [backend, frontend, e2e, security, image]
@@ -219,9 +229,6 @@ jobs:
     environment:
       name: staging
       url: ${{ vars.STAGING_URL }}
-    concurrency:
-      group: deploy-staging
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
       - uses: supabase/setup-cli@v3
