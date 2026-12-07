@@ -9,8 +9,8 @@ Each request also writes one access line (logger `pub_order.request`) whose leve
 outcome: INFO for success, WARNING for 4xx, ERROR for 5xx. Health checks are logged at DEBUG
 when they pass, because Render and the monitor call them constantly.
 
-What is never logged: query strings, headers, request or response bodies. Tokens and
-passwords travel in those, so they can't reach the logs (SEC-04).
+What is never logged: query strings, headers, request or response bodies (tokens and
+passwords travel in those, SEC-04), and no personal data such as client IP addresses.
 
 Settings: LOG_LEVEL (DEBUG, INFO, WARNING, ERROR; default INFO) and LOG_FORMAT (json, the
 default, or text for reading logs in a local terminal).

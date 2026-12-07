@@ -35,7 +35,7 @@ The app writes one JSON object per line to stdout, which Render keeps under the 
 - **Loggers.** `pub_order.request` writes one access line per request. `pub_order.security` logs refused requests (401/403, SEC-04). `pub_order.health` logs failed database checks. `pub_order.error` logs unhandled exceptions, with the traceback.
 - **Levels.** The access line is INFO for success, WARNING for 4xx and ERROR for 5xx. A passing health check is DEBUG, because Render checks it every few seconds.
 - **Settings.** `LOG_LEVEL` sets the level: `DEBUG`, `INFO` (default), `WARNING` or `ERROR`. Set it in the Render service's Environment tab; DEBUG also shows passing health checks. `LOG_FORMAT=text` prints readable lines for local development.
-- **Never logged:** query strings, headers, request or response bodies, so tokens and passwords can't reach the logs.
+- **Never logged:** query strings, headers, request or response bodies, so tokens and passwords can't reach the logs, and no personal data: not client IP addresses, emails or names.
 - **Finding a request in Render:** open the service → **Logs**, and type the request ID into the search box. To see only problems, search for `"level": "ERROR"` or `"level": "WARNING"`.
 
 ## Staging smoke tests

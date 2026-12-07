@@ -27,7 +27,7 @@ All three fixes follow [ADR-001](adr-001.md): security rules are enforced in the
 
 ## Why the Low findings are Low, and what happens next
 
-- **SEC-04:** only kitchen staff can make these changes, so it needs an insider, and it exposes no data. After SEC-01 every kitchen account is granted to one named person, which removes the shared login. PR #39 adds the backend log the A09 checklist asks for: every 401 and 403 is recorded with method, path and client, never a token. Next: an audit table written by the three staff functions.
+- **SEC-04:** only kitchen staff can make these changes, so it needs an insider, and it exposes no data. After SEC-01 every kitchen account is granted to one named person, which removes the shared login. PR #39 adds the backend log the A09 checklist asks for: every 401 and 403 is recorded with status, reason, method and path, never a token or the client's IP address. Next: an audit table written by the three staff functions.
 - **SEC-05:** Appendix C names missing headers as an example of Low. React escapes all output, and Semgrep finds no raw-HTML rendering. Next: set the headers in `serve.py`.
 - **SEC-06:** the database re-checks the items, quantities, availability and meal rule, and caps a customization at 200 characters. React shows it as plain text. A direct call only changes the caller's own order. Next: check customizations against the same allow-list inside `place_order`.
 - **SEC-07:** the actions come from GitHub and Supabase, and CI holds no secrets that a moved tag could steal. Next: pin each action to a commit SHA.
