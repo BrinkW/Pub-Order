@@ -1,6 +1,6 @@
 # Pub-Order
 
-[![Tests](https://github.com/hamayunrz/Pub-Order/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/hamayunrz/Pub-Order/actions/workflows/tests.yml)
+[![Tests](https://github.com/BrinkW/Pub-Order/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/BrinkW/Pub-Order/actions/workflows/tests.yml)
 
 Pub-Order is a web application designed to make ordering food from Vanderbilt's Pub faster and more convenient for students.
 
@@ -15,11 +15,19 @@ The goal of the project is to allow students to view available menu items, place
 - Add items to a cart
 - Place food orders
 - View order status
-- Estimated wait times
 - Simple interface designed for Vanderbilt students
 - Staff controls for Low, Moderate, or Busy crowd levels
 
 Menu markers were verified against Vanderbilt NetNutrition for The Pub at Overcup Oak on November 11, 2026. Dining data can change; students with dietary restrictions should confirm current information with Campus Dining staff.
+
+## User guide
+
+1. Sign in with a Vanderbilt email. On the hosted app, confirm a new account using the email link.
+2. Browse the menu, check the dietary markers and crowd level, and choose items for your meal. Review the cart before placing the order.
+3. Open **My orders** to track pickup status, cancel an order that is still **Received**, or use **Order again** on a completed order.
+4. With a kitchen account, open **Kitchen** to view incoming orders, update pickup status, and manage item availability and the crowd level.
+
+Graders can use the student and kitchen demo accounts provided with the course submission. Shared account passwords are distributed through the course submission.
 
 ## Tech Stack
 
@@ -175,6 +183,13 @@ GitHub Actions builds one Docker image per commit and pushes it to GitHub Contai
 
 This project is being developed as a group project at Vanderbilt University.
 
-## Status
+## Release notes and operations
 
-Currently in development.
+- [Changelog](CHANGELOG.md)
+- [Operations runbook](docs/ops/RUNBOOK.md)
+- [Published releases](https://github.com/BrinkW/Pub-Order/releases)
+
+## Future work
+
+- Support a fuller local Supabase setup so developers can exercise Realtime updates in Compose.
+- Evaluate the app with live dining workflows before a campus rollout.
