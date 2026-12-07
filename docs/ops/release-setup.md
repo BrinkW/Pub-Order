@@ -92,11 +92,11 @@ It takes about 8–15 minutes in total; a cold Render start is most of it.
    - publishes the GitHub Release. Tags with a suffix such as `-rc1` are published as pre-releases.
 6. Afterwards: open the production URL, sign in with a grader account, and check `/api/health` shows the new version.
 
-If `verify` fails, nothing has been deployed. The message says why: not on main, VERSION mismatch, missing image, or no passing staging smoke run.
+If `verify` fails, nothing has been deployed. The message says why: not on main, VERSION mismatch, missing image, or no passing staging smoke run. To retry after fixing the cause (for example, the tag was pushed before staging-smoke finished), open that tag's failed Release run and click **Re-run failed jobs**. Don't start a manual run: it is only for rollbacks, and it skips migrations and the GitHub Release.
 
 ## Roll back
-1. **Actions → Release → Run workflow.** Enter the last good tag (for example `v1.0.0`) and run it from `main`.
-2. `verify` checks that tag's commit is on main and passed staging. `promote` waits for approval, then redeploys that tag's image, which is still in GHCR. It **doesn't** run migrations.
+1. **Actions → Release → Run workflow.** Enter the last good tag (for example `v1.0.0`) and run it from `main`. Only a tag that already has a GitHub Release is accepted.
+2. `verify` checks that the tag was released before, its commit is on main, `VERSION` matches, and it passed staging. `promote` waits for approval, then redeploys that tag's image, which is still in GHCR. It **doesn't** run migrations.
 3. Watch `/api/health` report the old version. Record the time from detection to recovery.
 4. Fix forward on `main` (revert the bad change in a pull request), then release a new patch version.
 

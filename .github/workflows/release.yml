@@ -1,9 +1,10 @@
 name: Release
 
-# Production promotion. Pushing a v* tag (or running this workflow by hand with a tag, to roll
-# back or re-promote) deploys the image that already passed on staging for that commit:
+# Production promotion. Pushing a v* tag (or running this workflow by hand with a tag that was
+# already released, to roll back) deploys the image that already passed on staging for that commit:
 #   verify  - the commit is on main, VERSION matches the tag, its image exists in GHCR, and its
-#             staging-smoke job passed. A failed smoke run stops the release here.
+#             staging-smoke job passed. A failed smoke run stops the release here. A manual run
+#             also needs an existing GitHub Release for the tag, because it skips migrations.
 #   promote - waits for a teammate to approve (GitHub Environment "production"), then tags the
 #             image with the version, migrates the production database, deploys, checks
 #             /api/health, and publishes the GitHub Release.
@@ -13,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to deploy (for example v1.0.0). Use an earlier tag to roll back.
+        description: An already released tag to redeploy (for example v1.0.0), to roll back.
         required: true
 
 permissions:
@@ -60,7 +61,6 @@ jobs:
             exit 1
           }
       - name: VERSION matches the tag
-        if: github.event_name == 'push'
         env:
           TAG: ${{ steps.release.outputs.tag }}
           SHA: ${{ steps.release.outputs.sha }}
@@ -68,6 +68,19 @@ jobs:
           version="$(git show "$SHA:VERSION" | tr -d '[:space:]')"
           test "v$version" = "$TAG" || {
             echo "::error::VERSION at $SHA is $version, but the tag is $TAG. Bump VERSION in a PR first."
+            exit 1
+          }
+      # A manual run skips migrations and the GitHub Release, so it may only redeploy a version
+      # that was already promoted (only a successful promote creates its Release). A new release
+      # whose tag-push run failed is retried with "Re-run failed jobs" on that run instead.
+      - name: A manual run redeploys an earlier release only
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null || {
+            echo "::error::$TAG has never been released. A manual run only rolls back to an earlier release. To retry a new release, open its tag-push run and use Re-run failed jobs."
             exit 1
           }
       - name: The image for this commit exists
