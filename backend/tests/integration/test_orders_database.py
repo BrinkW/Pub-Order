@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -81,9 +82,11 @@ def restore_burger(admin):
     admin.table("menu_items").update({"available": True}).eq("id", "pub-burger").execute()
 
 
-def place(client, token, key=None, items=FULL_MEAL, swipes=1):
+def place(client, token, key=None, items=FULL_MEAL, swipes=1, scheduled_for=None):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     body = {"swipes": swipes, "idempotencyKey": key or str(uuid4()), "items": items}
+    if scheduled_for is not None:
+        body["scheduledFor"] = scheduled_for
     return client.post("/orders", json=body, headers=headers)
 
 
@@ -111,6 +114,18 @@ def test_placing_an_order_stores_it_in_the_database(client, admin, student, plac
         {"menu_item_id": "straight-cut-fries", "name": "Straight Cut Fries", "swipe_type": "Side", "quantity": 1},
         {"menu_item_id": "sweet-tea", "name": "Sweet Tea", "swipe_type": "Drink", "quantity": 1},
     ]
+
+
+def test_a_scheduled_pickup_is_stored_and_read_back(client, admin, student, placed):
+    scheduled = datetime.now(timezone.utc) + timedelta(hours=2)
+
+    response = place(client, student[0], scheduled_for=scheduled.isoformat())
+
+    assert response.status_code == 201
+    placed.append(response.json()["id"])
+    stored = admin.table("orders").select("scheduled_for").eq("id", response.json()["id"]).single().execute().data
+    assert datetime.fromisoformat(stored["scheduled_for"]) == scheduled
+    assert datetime.fromisoformat(response.json()["scheduledFor"]) == scheduled
 
 
 def test_retrying_with_the_same_key_stores_one_order(client, admin, student, placed):

@@ -1,7 +1,7 @@
 // US3: placing an order from checkout. Supabase and fetch are faked; Menu, Checkout, the cart
 // rules and browser storage are real. After a save, Menu hands the order to App, which opens
 // the US4 confirmation page (covered in order-tracking.integration.test.jsx).
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CART_STORAGE_KEY } from './cart.js';
@@ -104,6 +104,20 @@ describe('Placing an order', () => {
     expect(savedCart().items).toEqual({});
     expect(savedCart()).not.toHaveProperty('checkoutKey');
     expect(screen.getByRole('heading', { name: 'Your meal (0)' })).toBeInTheDocument();
+  });
+
+  it('sends a scheduled pickup time selected at checkout', async () => {
+    const user = await openValidatedReview();
+    await user.click(screen.getByRole('radio', { name: 'Schedule for later' }));
+    const future = new Date(Date.now() + 60 * 60 * 1000);
+    const local = new Date(future.getTime() - future.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    fireEvent.change(screen.getByLabelText('Date and time'), { target: { value: local } });
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    await vi.waitFor(() => expect(onOrderPlaced).toHaveBeenCalledWith(order));
+    const body = JSON.parse(orderCalls()[0][1].body);
+    expect(body.scheduledFor).toBe(new Date(local).toISOString());
   });
 
   it('retries a failed attempt with the same checkout key and keeps the cart meanwhile', async () => {

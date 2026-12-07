@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import PubHeader from './PubHeader.jsx';
 import { HISTORY_PAGE_SIZE, loadOrders } from './order-api.js';
-import { formatPlacedAt, isOpenOrder, shortOrderId, stepLabel, swipeLabel } from './order-status.js';
+import { formatPlacedAt, formatScheduledFor, isOpenOrder, shortOrderId, stepLabel, swipeLabel } from './order-status.js';
 
 export default function MyOrders({ email, onOpenOrder, onReorder, onBackToMenu, onSignIn }) {
   const [orders, setOrders] = useState([]);
@@ -112,6 +112,7 @@ function OrderGroup({ title, orders, onOpenOrder, onReorder }) {
             <span className="order-row-meta">
               {order.createdAt ? <time dateTime={order.createdAt}>Placed {formatPlacedAt(order.createdAt)}</time> : null}
               {order.createdAt ? ' · ' : ''}Total: {swipeLabel(order.swipes)}
+              {order.scheduledFor ? <> · Pickup <time dateTime={order.scheduledFor}>{formatScheduledFor(order.scheduledFor)}</time></> : null}
             </span>
           </div>
           <span className="order-chip">{stepLabel(order.status)}</span>

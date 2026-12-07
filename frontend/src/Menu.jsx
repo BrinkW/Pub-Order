@@ -6,7 +6,7 @@ import NutritionDialog from './NutritionDialog.jsx';
 import { loadMenu } from './menu-api.js';
 import { optionsFor } from './customizations.js';
 import { reorderCart, reorderMessage, stepAfterReorder } from './reorder.js';
-import { CART_STORAGE_KEY, MAX_SWIPES, addToMeal, chooseNoSide, emptyCart, filterMenu, getCartSummary, restoreCart, setCustomizations, setQuantity, setSwipes, withCheckoutKey } from './cart.js';
+import { CART_STORAGE_KEY, MAX_SWIPES, addToMeal, chooseNoSide, emptyCart, filterMenu, getCartSummary, restoreCart, setCustomizations, setQuantity, setScheduledFor, setSwipes, withCheckoutKey } from './cart.js';
 
 const STEPS = [
   { id: 'entry', label: 'Entrée', type: 'Entry', search: 'Search entrées…' },
@@ -238,7 +238,7 @@ export default function Menu({ email, onBack, onViewOrders, onOrderPlaced, reord
           })}
         </nav>
 
-        {step === 'review' ? <Checkout cart={cart} catalog={catalog} onBack={() => goToStep('drink')} onSignIn={onBack} onAcceptChanges={acceptChanges} onEnsureCheckoutKey={ensureCheckoutKey} onOrderPlaced={orderPlaced} /> : <div className="menu-layout">
+        {step === 'review' ? <Checkout cart={cart} catalog={catalog} onBack={() => goToStep('drink')} onSignIn={onBack} onAcceptChanges={acceptChanges} onSchedule={(value) => setCart((current) => setScheduledFor(current, value))} onEnsureCheckoutKey={ensureCheckoutKey} onOrderPlaced={orderPlaced} /> : <div className="menu-layout">
           <section className="menu-catalog" aria-label={currentStep.label}>
             <input id="menu-search" className="menu-search" type="search" aria-label={currentStep.search} placeholder={currentStep.search} value={query} onChange={(event) => setQuery(event.target.value)} />
             {loadState === 'loading' && <p role="status">Loading menu…</p>}

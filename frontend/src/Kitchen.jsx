@@ -4,7 +4,7 @@ import { loadMenu, setItemAvailability } from './menu-api.js';
 import { CrowdMeterControls } from './CrowdMeter.jsx';
 import PubHeader from './PubHeader.jsx';
 import { emailStudent, loadOrders, updateOrderStatus } from './order-api.js';
-import { CANCELLED, ORDER_STATUSES, formatPlacedAt, isOpenOrder, shortOrderId, stepLabel, swipeLabel } from './order-status.js';
+import { CANCELLED, ORDER_STATUSES, formatPlacedAt, formatScheduledFor, isOpenOrder, shortOrderId, stepLabel, swipeLabel } from './order-status.js';
 
 export default function Kitchen({ email, onSignOut }) {
   const [orders, setOrders] = useState([]);
@@ -157,7 +157,7 @@ function OrderGroup({ title, orders, savingId, emailedId, onChangeStatus, onNoti
           <div className="order-row-main">
             <strong>Order #{shortOrderId(order.id)}</strong>
             <span>{order.items.map((item) => `${item.name} × ${item.quantity}`).join(', ')}</span>
-            <span className="order-row-meta">{swipeLabel(order.swipes)}{order.createdAt ? ` · ${formatPlacedAt(order.createdAt)}` : ''}</span>
+            <span className="order-row-meta">{swipeLabel(order.swipes)}{order.createdAt ? ` · ${formatPlacedAt(order.createdAt)}` : ''}{order.scheduledFor ? ` · Pickup ${formatScheduledFor(order.scheduledFor)}` : ''}</span>
             {order.status !== CANCELLED && <div className="kitchen-status" role="group" aria-label={`Status for order ${shortOrderId(order.id)}`}>
               {ORDER_STATUSES.map((status) => (
                 <button

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { MENU_ITEMS } from './menu-data.js';
-import { addToMeal, filterMenu, getCartSummary, MAX_SWIPES, restoreCart, setCustomizations, setQuantity, setSwipes, checkoutErrors, emptyCart, withCheckoutKey } from './cart.js';
+import { addToMeal, filterMenu, getCartSummary, MAX_SWIPES, restoreCart, setCustomizations, setQuantity, setScheduledFor, setSwipes, checkoutErrors, emptyCart, withCheckoutKey } from './cart.js';
 const menu = MENU_ITEMS.map((item) => ({ ...item, available: true }));
 const meal = () => ({ swipes: 1, items: { 'pub-burger': 1, 'straight-cut-fries': 1, 'sweet-tea': 1 }, reviewedTypes: {} });
 
@@ -243,6 +243,26 @@ describe('checkout key', () => {
     const keyed = { ...cartWith(1, { 'pub-burger': 1 }), checkoutKey: KEY };
     expect(setQuantity(keyed, 'chicken-tenders', 1, menu)).toBe(keyed);
     expect(setSwipes(keyed, 0, menu)).toBe(keyed);
+  });
+});
+
+describe('scheduled pickup', () => {
+  const TIME = '2026-12-08T18:30:00.000Z';
+
+  test('a scheduled time survives storage and changing it starts a new order attempt', () => {
+    const keyed = withCheckoutKey(meal());
+    const scheduled = setScheduledFor(keyed, TIME);
+
+    expect(scheduled.scheduledFor).toBe(TIME);
+    expect(scheduled).not.toHaveProperty('checkoutKey');
+    expect(restoreCart(JSON.stringify(scheduled)).scheduledFor).toBe(TIME);
+  });
+
+  test('switching back to asap removes the time and invalid values are ignored', () => {
+    const scheduled = { ...meal(), scheduledFor: TIME };
+    expect(setScheduledFor(scheduled, null)).not.toHaveProperty('scheduledFor');
+    expect(setScheduledFor(meal(), 'tomorrow')).toEqual(meal());
+    expect(restoreCart(JSON.stringify({ ...meal(), scheduledFor: 'tomorrow' }))).not.toHaveProperty('scheduledFor');
   });
 });
 

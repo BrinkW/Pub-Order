@@ -74,12 +74,21 @@ export function formatPlacedAt(createdAt, now = new Date()) {
   return `${placed.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time}`;
 }
 
+export function formatScheduledFor(scheduledFor) {
+  const pickup = new Date(scheduledFor);
+  if (Number.isNaN(pickup.getTime())) return '';
+  return pickup.toLocaleString([], {
+    weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+}
+
 // Rejects anything that is not an order the API would send, so a bad response shows the
 // error state instead of a half-drawn page.
 export function isOrder(value) {
   return Boolean(value) && isOrderId(value.id) &&
     (ORDER_STATUSES.includes(value.status) || value.status === CANCELLED) &&
     (value.studentEmail === undefined || typeof value.studentEmail === 'string') &&
+    (value.scheduledFor === undefined || (typeof value.scheduledFor === 'string' && !Number.isNaN(Date.parse(value.scheduledFor)))) &&
     Number.isInteger(value.swipes) && value.swipes > 0 && Array.isArray(value.items) &&
     value.items.every((item) => item && typeof item.name === 'string' && Number.isInteger(item.quantity));
 }

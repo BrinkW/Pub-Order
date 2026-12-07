@@ -2,19 +2,31 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { checkoutErrors, getCartSummary } from './cart.js';
 import { placeOrder, reviewCart } from './menu-api.js';
 
-export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChanges, onEnsureCheckoutKey, onOrderPlaced }) {
+const localInput = (date) => {
+  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return shifted.toISOString().slice(0, 16);
+};
+
+export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChanges, onSchedule, onEnsureCheckoutKey, onOrderPlaced }) {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [signInRequired, setSignInRequired] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [closedProblem, setClosedProblem] = useState('');
+  const [scheduleMode, setScheduleMode] = useState(cart.scheduledFor ? 'later' : 'asap');
+  const [openedAt] = useState(() => new Date());
   const activeRequest = useRef(0);
   const heading = useRef(null);
   const problemTitle = useId();
   useEffect(() => { heading.current?.focus(); }, []);
   const summary = getCartSummary(cart, catalog);
   const errors = checkoutErrors(cart, catalog);
+  const earliest = new Date(Math.ceil((openedAt.getTime() + 15 * 60 * 1000) / 60000) * 60000);
+  const latest = new Date(Math.floor((openedAt.getTime() + 7 * 24 * 60 * 60 * 1000) / 60000) * 60000);
+  const scheduled = cart.scheduledFor ? new Date(cart.scheduledFor) : null;
+  const scheduleError = scheduleMode === 'later' && (!scheduled || scheduled < earliest || scheduled > latest)
+    ? 'Choose a pickup time from 15 minutes to 7 days from now.' : '';
   // Adding a checkout key doesn't change the meal, so it must not reset the review.
   const meal = JSON.stringify([cart.swipes, cart.items, cart.reviewedTypes, cart.customizations]);
 
@@ -88,7 +100,7 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
     }
   }
 
-  const cannotPlace = checking || placing || errors.length > 0 || signInRequired || Boolean(result && !result.canSubmit) || (!result?.canSubmit && !error);
+  const cannotPlace = checking || placing || errors.length > 0 || Boolean(scheduleError) || signInRequired || Boolean(result && !result.canSubmit) || (!result?.canSubmit && !error);
   const problemKey = JSON.stringify([errors, error, signInRequired, result?.issues || []]);
   const hasProblem = errors.length > 0 || Boolean(error) || signInRequired || Boolean(result?.issues.length);
   const showProblem = hasProblem && !checking && !placing && closedProblem !== problemKey;
@@ -110,6 +122,25 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
       {summary.items.map((item) => <li key={item.id}><strong>{item.name}{item.quantity > 1 ? ` × ${item.quantity}` : ''}</strong><span>{partName[item.swipeType] || item.swipeType}{item.customization ? ` · ${item.customization}` : ''}</span></li>)}
     </ul>
     <div className="menu-subtotal"><span>Total</span><strong>{cart.swipes} meal {cart.swipes === 1 ? 'swipe' : 'swipes'}</strong></div>
+    <fieldset className="checkout-schedule">
+      <legend>Pickup time</legend>
+      <label><input type="radio" name="pickup-time" checked={scheduleMode === 'asap'} onChange={() => { setScheduleMode('asap'); onSchedule?.(null); }} /> As soon as possible</label>
+      <label><input type="radio" name="pickup-time" checked={scheduleMode === 'later'} onChange={() => setScheduleMode('later')} /> Schedule for later</label>
+      {scheduleMode === 'later' && <label className="checkout-schedule-time" htmlFor="scheduled-for">
+        Date and time
+        <input
+          id="scheduled-for"
+          type="datetime-local"
+          min={localInput(earliest)}
+          max={localInput(latest)}
+          value={scheduled && !Number.isNaN(scheduled.getTime()) ? localInput(scheduled) : ''}
+          aria-invalid={Boolean(scheduleError)}
+          aria-describedby={scheduleError ? 'schedule-error' : undefined}
+          onChange={(event) => onSchedule?.(event.target.value ? new Date(event.target.value).toISOString() : null)}
+        />
+      </label>}
+      {scheduleError && <p id="schedule-error" className="checkout-schedule-error">{scheduleError}</p>}
+    </fieldset>
     {showProblem && <div className="customize-backdrop" onMouseDown={() => setClosedProblem(problemKey)}>
       <section className="customize-dialog order-problem" role="dialog" aria-modal="true" aria-labelledby={problemTitle} onMouseDown={(event) => event.stopPropagation()}>
         <h2 id={problemTitle}>{signInRequired && errors.length === 0 && !error && !result?.issues.length ? 'Sign in to continue' : 'This order needs a change'}</h2>

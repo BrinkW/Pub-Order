@@ -59,6 +59,7 @@ export async function placeOrder(cart, catalog) {
   if (!token) return { signInRequired: true };
   const response = await postJson('/api/orders', token, {
     swipes: cart.swipes, idempotencyKey: cart.checkoutKey, items: cartItems(cart, catalog),
+    ...(cart.scheduledFor ? { scheduledFor: cart.scheduledFor } : {}),
   });
   if (response.status === 401) return { signInRequired: true };
   if (response.status === 409) {
