@@ -3,6 +3,10 @@
 -- orders no longer contribute. The first release uses a deliberately simple five-minute
 -- estimate per active order; this is an estimate, not a promised pickup time.
 
+create index if not exists orders_active_status_idx
+  on public.orders (status)
+  where status in ('Received', 'Preparing');
+
 create or replace function public.queue_snapshot()
 returns table (orders_in_queue bigint, estimated_wait_minutes integer)
 language sql

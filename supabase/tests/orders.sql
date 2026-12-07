@@ -156,6 +156,20 @@ begin
 end $$;
 reset role;
 
+-- The public polling query uses a partial index over only the active statuses.
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_indexes
+    where schemaname = 'public'
+      and tablename = 'orders'
+      and indexname = 'orders_active_status_idx'
+  ) then
+    raise exception 'US-34: active queue status index is missing';
+  end if;
+end $$;
+
 -- The repeated submission stored exactly one order.
 do $$
 begin

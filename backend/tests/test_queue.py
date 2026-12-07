@@ -6,6 +6,13 @@ from fastapi import HTTPException
 from app import queue
 
 
+@pytest.fixture(autouse=True)
+def clear_queue_cache():
+    queue._clear_queue_cache()
+    yield
+    queue._clear_queue_cache()
+
+
 class QueueDatabase:
     def __init__(self, data=None, error=None):
         self.data = data
@@ -42,6 +49,23 @@ def test_an_empty_queue_has_no_wait(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == {"ordersInQueue": 0, "estimatedWaitMinutes": 0}
+
+
+def test_the_snapshot_is_cached_for_five_seconds(client, monkeypatch):
+    database = QueueDatabase([{"orders_in_queue": 3, "estimated_wait_minutes": 15}])
+    now = 100.0
+    monkeypatch.setattr(queue, "get_supabase", lambda: database)
+    monkeypatch.setattr(queue, "monotonic", lambda: now)
+
+    first = client.get("/queue")
+    second = client.get("/queue")
+
+    assert first.json() == second.json()
+    assert database.rpc_calls == [("queue_snapshot", {})]
+
+    now = 105.1
+    assert client.get("/queue").status_code == 200
+    assert database.rpc_calls == [("queue_snapshot", {}), ("queue_snapshot", {})]
 
 
 @pytest.mark.parametrize("data", [[], [{}], None])
