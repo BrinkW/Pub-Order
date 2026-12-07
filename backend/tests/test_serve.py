@@ -45,6 +45,7 @@ def test_missing_frontend_build_gives_a_clear_error(serve, tmp_path, monkeypatch
 
 def test_browser_config_uses_runtime_public_settings(serve, monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://runtime.supabase.co")
+    monkeypatch.delenv("SUPABASE_PUBLIC_URL", raising=False)
     monkeypatch.setenv("SUPABASE_KEY", "public-anon-key")
     monkeypatch.setenv("PUB_ORDER_TEST_SERVICE_KEY", "private-test-key")
     response = TestClient(serve.app).get("/config.js")
@@ -54,3 +55,13 @@ def test_browser_config_uses_runtime_public_settings(serve, monkeypatch):
     config = json.loads(response.text.removeprefix("window.__PUB_ORDER_CONFIG__ = ").removesuffix(";"))
     assert config == {"supabaseUrl": "https://runtime.supabase.co", "supabaseKey": "public-anon-key"}
     assert "private-test-key" not in response.text
+
+
+def test_browser_config_prefers_the_public_supabase_url(serve, monkeypatch):
+    # docker-compose: the API reaches Supabase on the internal network, the browser on localhost.
+    monkeypatch.setenv("SUPABASE_URL", "http://gateway")
+    monkeypatch.setenv("SUPABASE_PUBLIC_URL", "http://localhost:8000")
+    monkeypatch.setenv("SUPABASE_KEY", "public-anon-key")
+    response = TestClient(serve.app).get("/config.js")
+    config = json.loads(response.text.removeprefix("window.__PUB_ORDER_CONFIG__ = ").removesuffix(";"))
+    assert config["supabaseUrl"] == "http://localhost:8000"

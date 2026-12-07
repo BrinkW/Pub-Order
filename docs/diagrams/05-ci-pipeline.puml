@@ -1,7 +1,7 @@
 @startuml
 title
-  Pub-Order CI/CD Pipeline (GitHub Actions: tests.yml)
-  Runs on every pull request and every push to main
+  Pub-Order CI/CD Pipeline: pull request to production
+  tests.yml runs on every pull request and every push to main; release.yml runs on a v* tag
 end title
 left to right direction
 skinparam monochrome true
@@ -37,11 +37,26 @@ package "security job (parallel; every scan runs)" {
   rectangle "Dependency audit\n(pip-audit,\nnpm audit ≥ high)" as S4
 }
 
+package "image job (parallel)" {
+  rectangle "Build Docker image\n(multi-stage, non-root,\nVERSION + SHA baked in)" as I1
+  rectangle "Smoke-test container\n(page, /config.js,\n/api/me 401,\n/api/health SHA)" as I2
+  rectangle "Push to GHCR\npub-order:<sha>\n(main only)" as I3
+}
+
 rectangle "<b>e2e job</b>\n\nBrowser tests\n(Playwright)\nbrowser → Vite →\nFastAPI → Supabase" as E1
 
-rectangle "<b>deliver job</b>\nonly on push to main\nor a sprint3 tag\n\nbuild frontend,\npackage versioned zip,\nsmoke-test it and\nthe Docker image,\npublish artifact\n(+ Release on tag)" as D1
+rectangle "<b>deliver job</b>\nmain only\n\nversioned zip,\nsmoke-tested,\nworkflow artifact" as D1
 
-rectangle "<b>Render (staging)</b>\noutside GitHub Actions\n\nbuilds the Dockerfile\nand deploys main\nonce its checks pass\n(HTTPS)" as R1
+package "staging (main only, after every job above passes)" {
+  rectangle "<b>deploy-staging</b>\nsupabase db push\n(staging DB),\nseed smoke account,\nRender deploy hook\nwith the <sha> image,\nwait for /api/health" as ST1
+  rectangle "<b>staging-smoke</b>\nsmoke tests against\nthe staging URL" as ST2
+}
+
+package "release.yml (v* tag, or a manual run to roll back)" {
+  rectangle "<b>verify</b>\ncommit is on main,\nVERSION = tag,\nimage exists,\nstaging-smoke passed" as P1
+  rectangle "<b>approval</b>\nGitHub Environment\nproduction\n(required reviewer)" as P2
+  rectangle "<b>promote</b>\nretag <sha> as v*,\nsupabase db push\n(prod DB), deploy,\nwait for /api/health,\nGitHub Release" as P3
+}
 
 B1 --> B2
 B2 --> B3
@@ -56,21 +71,27 @@ F5 --> F6
 S1 --> S2
 S2 --> S3
 S3 --> S4
+I1 --> I2
+I2 --> I3
 B6 --> E1
 F6 --> E1
-F6 -[hidden]-> D1
 E1 -[norank]-> D1
-S4 -[norank]-> D1
-D1 ..> R1 : checks pass on main
+E1 --> ST1
+S4 -[norank]-> ST1
+I3 --> ST1
+ST1 --> ST2
+ST2 ..> P1 : tag v* on a\ngreen main commit
+P1 --> P2
+P2 --> P3
 
 legend bottom
   Each job's steps run in order and stop at the first failure; unit and integration tests are separate steps.
-  The security job runs every scan even after a failure, so one run shows all findings; any High finding fails it.
-  backend, frontend, e2e and security are required checks on main, so a red check blocks the merge.
-  deliver runs only after every test job and the security job pass; on pull requests it is skipped.
-  Integration and E2E tests use a throwaway local Supabase, never the hosted project.
-  Coverage gate: 70% of branches on both sides (the spec's minimum is 50%).
-  deliver output: pub-order-0.3.<run>-<commit>.zip, kept 90 days; a sprint3 tag also creates a GitHub Release.
-  Staging: Render (render.yaml) deploys main only after its GitHub checks pass; Supabase keys live in Render, not GitHub.
+  The security job runs every scan even after a failure; any High finding fails it.
+  backend, frontend, e2e and security are required checks on main, so a red check blocks the merge; image also runs on every pull request.
+  One image per commit: staging and production deploy the same GHCR image, and Render never builds.
+  Migrations run in the pipeline before each deploy (supabase db push), never by hand.
+  A failed staging-smoke job blocks promotion: verify refuses any commit without a passing one.
+  Integration and E2E tests use a throwaway local Supabase; staging and production each have their own Supabase project.
+  Coverage gate: 70% of branches on both sides.
 endlegend
 @enduml

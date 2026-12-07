@@ -44,7 +44,26 @@ backend/        FastAPI app
 docs/diagrams/  UML diagrams
 ```
 
-## Run locally
+## Quick start (Docker)
+
+With Docker installed, this runs the whole system: the app plus a local Supabase (Postgres, Auth and the REST API) with every migration applied.
+
+```sh
+git clone https://github.com/BrinkW/Pub-Order.git
+cd Pub-Order
+cp .env.example .env         # nothing to fill in for Docker
+docker compose up --build    # then open http://localhost:8000
+```
+
+Sign up with any `@vanderbilt.edu` address; locally, accounts are confirmed straight away and no email is sent. To try the kitchen view, give your account the kitchen role:
+
+```sh
+docker compose exec db psql -U postgres -c "update public.profiles set role = 'kitchen' where user_id = (select id from auth.users where email = 'you@vanderbilt.edu');"
+```
+
+Local data lives in a Docker volume; `docker compose down -v` deletes it. The local stack has no Realtime service, so order updates arrive through the app's 15-second polling instead of instantly. Its keys are Supabase's public local-demo values and only work against this stack.
+
+## Run locally (without Docker)
 
 First, copy `.env.example` to `.env` in the repo root and fill in the Supabase URL and anon key.
 
@@ -125,7 +144,9 @@ npm run test:e2e    # starts the dev server itself (and the backend when a test 
 - **backend** and **frontend:** install → lint → type check (backend only) → unit tests → integration tests → coverage report, stopping at the first failure. The backend job also checks the menu migration and its permissions.
 - **security:** in parallel with the test jobs, scans for secrets in the whole git history (gitleaks), runs static analysis (Bandit for Python, Semgrep for Python and JavaScript) and audits dependencies (`pip-audit`, `npm audit --audit-level=high`). Every scan runs even if an earlier one fails, and any High finding fails the check. Scanner versions are pinned in `backend/requirements-security.txt`; known false positives are listed with reasons in `.gitleaksignore`. Results and triage: [docs/security/scans/](docs/security/scans/README.md).
 - **e2e:** browser tests against the real stack after both pass.
-- **deliver:** after the test jobs and the security job pass, on every push to `main`, packages a versioned, runnable build (`pub-order-0.3.<run>-<commit>.zip`, run with `uvicorn serve:app`) as a workflow artifact, and smoke-tests the Docker image used for staging (see [Deploy](#deploy-staging)). Pushing a `sprint3` tag also publishes it as a GitHub Release.
+- **image:** on every pull request, builds the Docker image (a broken Dockerfile fails the check) and smoke-tests the container. On a push to `main` it pushes the image to GitHub Container Registry as `ghcr.io/brinkw/pub-order:<commit SHA>`.
+- **deploy-staging** and **staging-smoke:** on every push to `main`, after every other job passes: apply migrations to the staging database, seed it, deploy that commit's image to staging and wait for `/api/health` to report the commit, then run the smoke tests against the staging URL (see [Deploy](#deploy)). Runs for pushes to `main` go one at a time in merge order, so the next merge can't change staging while a smoke run is testing it.
+- **deliver:** after the test jobs and the security job pass, on every push to `main`, packages a versioned, runnable build (`pub-order-0.3.<run>-<commit>.zip`, run with `uvicorn serve:app`) as a workflow artifact. Pushing a `sprint3` tag also publishes it as a GitHub Release.
 
 Packaged builds read the Supabase URL and public anon/publishable key from the root `.env` at server startup and expose those public values through `/config.js`. No GitHub build secrets or frontend rebuild are needed. Never use a service-role key as `SUPABASE_KEY`. Apply the included `migrations/` SQL files in filename order to the configured project before use.
 
@@ -133,24 +154,24 @@ The frontend job also checks that the production build succeeds. See [docs/testi
 
 For trying the API by hand, use the Swagger UI at `/docs` on the running backend.
 
-## Deploy (staging)
+## Deploy
 
-The staging site runs on [Render](https://render.com) from the root [Dockerfile](Dockerfile), which builds the frontend and serves it with the API from one process (`backend/serve.py`), over HTTPS. [render.yaml](render.yaml) tells Render to deploy `main` only after that commit's GitHub checks pass, so nothing is deployed by hand and a red pipeline blocks the deploy. The free instance sleeps after 15 minutes idle, so the first visit after a break takes about a minute.
+There are two environments on [Render](https://render.com), each with its own Supabase project:
 
-To run the same build locally (Docker needed), with the root `.env` filled in:
+| | Staging | Production |
+|---|---|---|
+| URL | https://pub-order-staging.onrender.com | https://pub-order-prod.onrender.com |
+| Deployed | Automatically, on every merge to `main` (`deploy-staging` job) | Only from a `v*` release tag, after a teammate approves |
+| What runs | The image built for that commit | The same image that passed on staging (never rebuilt) |
+| Database | Staging Supabase project, with seed data and a smoke-test account | Production Supabase project, with only the grader accounts |
 
-```sh
-docker compose up --build    # http://localhost:8000
-```
+GitHub Actions builds one Docker image per commit and pushes it to GitHub Container Registry. Render never builds anything: each service deploys an exact image through its deploy hook ([render.yaml](render.yaml), [render-deploy.sh](.github/scripts/render-deploy.sh)). Database migrations run in the pipeline (`supabase db push`) before each deploy, never by hand. Nobody deploys from a laptop. Free instances sleep after 15 minutes idle, so open the site a minute before a demo.
 
-One-time setup:
+**Secrets** live in Render (each service's `SUPABASE_URL` and anon `SUPABASE_KEY`, and optionally `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL`) and in GitHub Environments (`staging` and `production`: the database URL, Render deploy hook and, for staging only, the service key and smoke-test account). None are in the repository. `SUPABASE_KEY` is always the public anon/publishable key.
 
-1. In Render, choose **New → Blueprint**, pick this repository, and enter `SUPABASE_URL` and `SUPABASE_KEY` when asked. Use the public anon/publishable key, never the service-role key. For the kitchen's **Email student** button, also enter `RESEND_API_KEY` and `NOTIFICATION_FROM_EMAIL`; leave them blank to run without email. Render only asks for these when the Blueprint is created; change them later under the service's **Environment** tab.
-2. In the hosted Supabase project, under **Authentication → URL Configuration**, set **Site URL** to the Render URL and add it to **Redirect URLs** (keep `http://localhost:5173` for development). Otherwise sign-up emails link to localhost. Under **Authentication → Sign In / Providers → Email**, turn on **Confirm email**, so a new account must prove it owns its `@vanderbilt.edu` address (SEC-02). Only `@vanderbilt.edu` addresses can sign up; the database refuses others. Supabase's built-in email sender only reaches your Supabase team's addresses, a few per hour; to reach every student, set up custom SMTP (for example Resend with a verified domain).
-3. Make sure every file in `supabase/migrations/` has been applied to the hosted project, in filename order.
-4. To use the kitchen view, set an account's `role` to `kitchen` in the `profiles` table (table editor, or `update public.profiles set role = 'kitchen' where user_id = (select id from auth.users where email = '<staff email>');` in the SQL editor). This is the only way to get kitchen access: every sign-up is a student, whatever its email (SEC-01).
+**Releasing.** Merge a pull request that bumps `VERSION` and adds the `CHANGELOG.md` section, wait for its staging smoke run to pass, then push a `v<version>` tag. [release.yml](.github/workflows/release.yml) checks the commit is on `main` and passed staging, waits for a teammate's approval, then deploys that same image to production and publishes the GitHub Release. To roll back, run the Release workflow by hand with the previous tag. The full steps and the one-time setup are in [docs/ops/release-setup.md](docs/ops/release-setup.md); the reasoning is in [ADR-002](docs/adr/adr-002-hosting-and-release.md) and the [deployment diagram](docs/diagrams/07-deployment.png).
 
-The Supabase keys live only in Render's dashboard. GitHub Actions never sees them, because CI tests against a throwaway local Supabase.
+**Kitchen accounts.** Every sign-up is a student (SEC-01). Kitchen access is granted only in the database: `update public.profiles set role = 'kitchen' where user_id = (select id from auth.users where email = '<staff email>');` in that project's SQL editor.
 
 ## Team
 
