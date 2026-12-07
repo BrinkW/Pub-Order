@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import json
 import sys
@@ -136,3 +137,82 @@ def test_main_checks_the_health_path_of_the_site(site_factory, monkeypatch, caps
     assert monitor.main(["monitor_health.py", site.url.removesuffix("/api/health") + "/", "staging"]) == 0
     assert "staging healthy" in capsys.readouterr().out
     assert monitor.main(["monitor_health.py"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("answer", "detail"),
+    [
+        ((200, "[1, 2, 3]"), "unexpected JSON"),
+        ((200, "null"), "unexpected JSON"),
+        ((200, '"ok"'), "unexpected JSON"),
+    ],
+    ids=["list", "null", "string"],
+)
+def test_json_that_is_not_an_object_is_an_outage_not_a_crash(site_factory, answer, detail):
+    site = site_factory(answer)
+
+    result, _ = monitor.check(site.url, attempts=1, sleep=no_sleep)
+
+    assert not result.healthy
+    assert detail in result.detail
+
+
+def test_bytes_that_are_not_utf8_are_an_outage_not_a_crash(site_factory):
+    site = site_factory((200, "placeholder"))
+    site.answers = [(200, None)]
+
+    def raw_bytes(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"\xff\xfe not utf-8")
+
+    site.server.RequestHandlerClass.do_GET = raw_bytes
+
+    result, _ = monitor.check(site.url, attempts=1, sleep=no_sleep)
+
+    assert not result.healthy
+    assert "not JSON" in result.detail
+
+
+@pytest.mark.parametrize(
+    "error",
+    [http.client.IncompleteRead(b"partial"), OSError("ssl handshake failed"), RuntimeError("anything else")],
+    ids=["incomplete-read", "ssl-or-os-error", "unexpected"],
+)
+def test_any_unexpected_error_is_an_outage_not_a_crash(monkeypatch, error):
+    def boom(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(monitor.urllib.request, "urlopen", boom)
+
+    result, tries = monitor.check("https://example.invalid/api/health", sleep=no_sleep)
+
+    assert not result.healthy and len(tries) == 3
+    assert result.detail.startswith("check failed: ")
+    assert "\n" not in result.detail
+
+
+def test_main_still_reports_if_the_check_itself_crashes(monkeypatch, tmp_path):
+    def crash(url):
+        raise RuntimeError("bug in check")
+
+    monkeypatch.setattr(monitor, "check", crash)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    assert monitor.main(["monitor_health.py", "https://example.invalid", "production"]) == 0
+    outputs = dict(line.split("=", 1) for line in (tmp_path / "out").read_text().splitlines())
+    assert outputs["healthy"] == "false"
+    assert outputs["detail"] == "monitor crashed: RuntimeError"
+
+
+def test_a_multi_line_detail_is_written_on_one_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    result = monitor.Result(False, 0, "line one\nhealthy=true", "monitor-x-1")
+
+    monitor.report("production", "https://x/api/health", result, [result])
+
+    lines = (tmp_path / "out").read_text().splitlines()
+    assert lines[0] == "healthy=false"
+    assert "healthy=true" not in lines

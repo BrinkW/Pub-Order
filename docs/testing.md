@@ -3,7 +3,7 @@
 This page lists every automated test in the project: where it is and what it checks. For how to run the tests, see [Running tests](../README.md#running-tests) in the README.
 
 **Totals:**
-- **Backend (pytest):** 217 tests: 179 unit, 38 integration
+- **Backend (pytest):** 227 tests: 189 unit, 38 integration
 - **Frontend (Vitest + React Testing Library):** 206 tests: 188 unit and component, 18 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
@@ -204,6 +204,11 @@ Runs [.github/scripts/monitor_health.py](../.github/scripts/monitor_health.py), 
 | [`test_no_answer_at_all_is_an_outage`](../backend/tests/test_monitor_health.py#L106) | A site that doesn't answer at all is an outage. |
 | [`test_the_result_is_written_for_the_alert_step_and_the_summary`](../backend/tests/test_monitor_health.py#L114) | The result is written to the step outputs for the alert step, and a table of attempts to the job summary. |
 | [`test_main_checks_the_health_path_of_the_site`](../backend/tests/test_monitor_health.py#L131) | The script checks `<site>/api/health` and needs its two arguments. |
+| [`test_json_that_is_not_an_object_is_an_outage_not_a_crash`](../backend/tests/test_monitor_health.py#L151) ×3 | A health answer that is a JSON list, `null` or a string counts as down instead of crashing the check. |
+| [`test_bytes_that_are_not_utf8_are_an_outage_not_a_crash`](../backend/tests/test_monitor_health.py#L160) | A body that isn't valid UTF-8 counts as down instead of crashing the check. |
+| [`test_any_unexpected_error_is_an_outage_not_a_crash`](../backend/tests/test_monitor_health.py#L182) ×3 | A cut-off read, an SSL/OS error or any other exception counts as a failed try, so the alert is still raised. |
+| [`test_main_still_reports_if_the_check_itself_crashes`](../backend/tests/test_monitor_health.py#L195) | Even a bug in the check still writes `healthy=false` for the alert step. |
+| [`test_a_multi_line_detail_is_written_on_one_line`](../backend/tests/test_monitor_health.py#L209) | A detail with a line break can't add fake outputs (such as `healthy=true`) for the alert step. |
 
 ### CORS: [test_cors.py](../backend/tests/test_cors.py)
 
@@ -652,7 +657,7 @@ Runs the same way. For US4 it checks that the `orders` table is published to Sup
 |---|---|
 | [backend/tests/test_orders.py](../backend/tests/test_orders.py) | `GET /orders` returns at most 100 orders, pages back by `before` + `beforeId`, never skips orders placed at the same instant, compares the cursor in UTC, and rejects bad paging values with 422. |
 | [backend/tests/integration/test_order_tracking_database.py](../backend/tests/integration/test_order_tracking_database.py) | Against the real database: another student's history never includes the order, paging goes back in time, and two orders with the same `created_at` each appear once. |
-| [backend/tests/test_security_log.py](../backend/tests/test_security_log.py) | Every 401 and 403 is logged with method and path, and a token sent in the header or URL never reaches the log. |
+| [backend/tests/test_security_log.py](../backend/tests/test_security_log.py) | Every 401 and 403 is logged with method and path, a token sent in the header or URL never reaches the log, and neither does the client's IP address (`test_the_client_ip_address_is_never_logged`). |
 | [frontend/src/MyOrders.test.jsx](../frontend/src/MyOrders.test.jsx) | Each row shows its date and total; Load older orders asks for the page before the oldest order shown and appears only when the last page was full; a failed older page keeps what is on screen. |
 | [frontend/src/order-notifications.test.js](../frontend/src/order-notifications.test.js) | Which status changes notify (Preparing, Ready), that each notifies once (even after a stale read), that another student's row is ignored, and the browser notification and permission. |
 | [frontend/src/useOrderNotifications.test.jsx](../frontend/src/useOrderNotifications.test.jsx) | The Realtime subscription is filtered to the signed-in student; the app polls only while Realtime is down and an order is in progress, and keeps going after a failed poll. |

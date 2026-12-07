@@ -44,12 +44,15 @@ jobs:
       - name: Check /api/health
         id: check
         run: python3 .github/scripts/monitor_health.py "$SITE_URL" "$TARGET"
+      # !cancelled(): even if the check step itself failed, an outage must still open an issue
+      # (a run someone cancels is not an outage).
       - name: Open, update or close the alert issue
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           HEALTHY: ${{ steps.check.outputs.healthy }}
-          DETAIL: ${{ steps.check.outputs.detail }}
-          REQUEST_ID: ${{ steps.check.outputs.request_id }}
+          DETAIL: ${{ steps.check.outputs.detail || 'the health check step failed before reporting a result; see the run log' }}
+          REQUEST_ID: ${{ steps.check.outputs.request_id || 'none' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           label="alert:$TARGET"
@@ -82,7 +85,7 @@ jobs:
           **What to do:** follow the incident steps in docs/ops/monitoring.md. This issue closes itself when a later check passes."
           fi
       - name: Fail the run when the site is down
-        if: steps.check.outputs.healthy != 'true'
+        if: ${{ !cancelled() && steps.check.outputs.healthy != 'true' }}
         env:
           DETAIL: ${{ steps.check.outputs.detail }}
           REQUEST_ID: ${{ steps.check.outputs.request_id }}
