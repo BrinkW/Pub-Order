@@ -23,7 +23,7 @@ def create_app(frontend_dist: Path) -> FastAPI:
     def browser_config():
         # Only public browser settings belong here; never expose test or service-role keys.
         settings = get_settings()
-        config = {"supabaseUrl": settings.supabase_url, "supabaseKey": settings.supabase_key}
+        config = {"supabaseUrl": settings.browser_supabase_url, "supabaseKey": settings.supabase_key}
         return Response(
             "window.__PUB_ORDER_CONFIG__ = " + json.dumps(config) + ";",
             media_type="application/javascript",
