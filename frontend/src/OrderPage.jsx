@@ -6,7 +6,7 @@ import PubHeader from './PubHeader.jsx';
 import { cancelOrder, loadOrder } from './order-api.js';
 import { browserNotificationPermission, requestBrowserNotifications } from './order-notifications.js';
 import {
-  CANCELLED, STATUS_POLL_MS, canCancel, formatPlacedAt, isOpenOrder, shortOrderId, statusMessage, statusSteps,
+  CANCELLED, STATUS_POLL_MS, canCancel, formatPlacedAt, formatScheduledFor, isOpenOrder, shortOrderId, statusMessage, statusSteps,
   stepLabel, swipeLabel,
 } from './order-status.js';
 
@@ -211,6 +211,7 @@ function OrderDetails({
           </li>)}
         </ul>
         <div className="order-receipt-total"><span>Total</span><strong>{swipeLabel(order.swipes)}</strong></div>
+        {order.scheduledFor ? <p className="order-receipt-placed">Scheduled pickup: <strong>{formatScheduledFor(order.scheduledFor)}</strong></p> : null}
         {order.createdAt ? <p className="order-receipt-placed">Placed {formatPlacedAt(order.createdAt)}</p> : null}
       </section>
     </div>

@@ -4,7 +4,7 @@ import { loadMenu, restockItem } from './menu-api.js';
 import { CrowdMeterControls } from './CrowdMeter.jsx';
 import PubHeader from './PubHeader.jsx';
 import { emailStudent, loadOrders, updateOrderStatus } from './order-api.js';
-import { CANCELLED, ORDER_STATUSES, formatPlacedAt, isOpenOrder, shortOrderId, stepLabel, swipeLabel } from './order-status.js';
+import { CANCELLED, ORDER_STATUSES, formatPlacedAt, formatScheduledFor, isLaterPickup, isOpenOrder, shortOrderId, stepLabel, swipeLabel } from './order-status.js';
 
 export default function Kitchen({ email, onSignOut }) {
   const [orders, setOrders] = useState([]);
@@ -16,9 +16,16 @@ export default function Kitchen({ email, onSignOut }) {
   const [emailedStatus, setEmailedStatus] = useState('');
   const [menu, setMenu] = useState([]);
   const [menuError, setMenuError] = useState('');
+  const [now, setNow] = useState(() => Date.now());
   const heading = useRef(null);
   // Bumped by every restock, so a menu refresh that started before it can't undo it.
   const menuChanges = useRef(0);
+
+  // A scheduled order moves from "Scheduled for later" to "Open" as its pickup gets close.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -106,7 +113,9 @@ export default function Kitchen({ email, onSignOut }) {
     }
   }
 
-  const open = orders.filter(isOpenOrder);
+  const open = orders.filter((order) => isOpenOrder(order) && !isLaterPickup(order, now));
+  const later = orders.filter((order) => isLaterPickup(order, now))
+    .sort((a, b) => Date.parse(a.scheduledFor) - Date.parse(b.scheduledFor));
   const closed = orders.filter((order) => !isOpenOrder(order));
 
   return (
@@ -131,6 +140,7 @@ export default function Kitchen({ email, onSignOut }) {
         </div>}
         {state === 'ready' && orders.length === 0 && <div className="order-message"><p>No orders yet.</p></div>}
         {state === 'ready' && open.length > 0 && <OrderGroup title="Open" orders={open} savingId={savingId} emailedStatus={emailedStatus} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
+        {state === 'ready' && later.length > 0 && <OrderGroup title="Scheduled for later" orders={later} savingId={savingId} emailedStatus={emailedStatus} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
         {state === 'ready' && closed.length > 0 && <OrderGroup title="Closed" orders={closed} savingId={savingId} emailedStatus={emailedStatus} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
         {menuError && <p className="order-refresh-error" role="alert">{menuError}</p>}
         {menu.length > 0 && <MenuStock items={menu} savingId={savingId} onRestock={restock} />}
@@ -165,7 +175,7 @@ function MenuStock({ items, savingId, onRestock }) {
 }
 
 function OrderGroup({ title, orders, savingId, emailedStatus, onChangeStatus, onNotify }) {
-  const id = `kitchen-${title.toLowerCase()}`;
+  const id = `kitchen-${title.toLowerCase().replace(/\s+/g, '-')}`;
   return (
     <section className="order-group" aria-labelledby={id}>
       <h2 id={id}>{title}</h2>
@@ -174,7 +184,7 @@ function OrderGroup({ title, orders, savingId, emailedStatus, onChangeStatus, on
           <div className="order-row-main">
             <strong>Order #{shortOrderId(order.id)}</strong>
             <span>{order.items.map((item) => `${item.name} × ${item.quantity}`).join(', ')}</span>
-            <span className="order-row-meta">{swipeLabel(order.swipes)}{order.createdAt ? ` · ${formatPlacedAt(order.createdAt)}` : ''}</span>
+            <span className="order-row-meta">{swipeLabel(order.swipes)}{order.createdAt ? ` · ${formatPlacedAt(order.createdAt)}` : ''}{order.scheduledFor ? ` · Pickup ${formatScheduledFor(order.scheduledFor)}` : ''}</span>
             {order.status !== CANCELLED && <div className="kitchen-status" role="group" aria-label={`Status for order ${shortOrderId(order.id)}`}>
               {ORDER_STATUSES.map((status) => (
                 <button

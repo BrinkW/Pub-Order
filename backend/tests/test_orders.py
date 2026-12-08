@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import UUID
@@ -164,15 +164,84 @@ def test_place_order_saves_and_returns_the_order(client, menu_database, database
         ],
     }
     assert database.tokens == ["test-token"]
-    assert database.rpc_calls == [("place_order", {
+    assert database.rpc_calls == [("place_scheduled_order", {
         "p_idempotency_key": KEY,
         "p_swipes": 1,
+        "p_scheduled_for": None,
         "p_items": [
             {"id": "burger", "quantity": 1, "customization": ""},
             {"id": "fries", "quantity": 1, "customization": ""},
             {"id": "tea", "quantity": 1, "customization": ""},
         ],
     })]
+
+
+def test_a_future_pickup_time_is_saved_and_returned(client, menu_database, database, signed_in):
+    scheduled = datetime.now(timezone.utc) + timedelta(hours=1)
+    database.rows[0]["scheduled_for"] = scheduled.isoformat()
+
+    response = client.post("/orders", json=meal(scheduledFor=scheduled.isoformat()), headers=HEADERS)
+
+    assert response.status_code == 201
+    assert response.json()["scheduledFor"] == scheduled.isoformat()
+    assert database.rpc_calls[0][0] == "place_scheduled_order"
+    assert database.rpc_calls[0][1]["p_scheduled_for"] == scheduled.isoformat()
+
+
+@pytest.mark.parametrize("scheduled", [
+    datetime.now(timezone.utc) - timedelta(minutes=1),
+    datetime.now(timezone.utc) + timedelta(days=8),
+])
+def test_a_pickup_time_must_be_soon_but_in_the_future(
+    client, menu_database, database, signed_in, scheduled,
+):
+    response = client.post("/orders", json=meal(scheduledFor=scheduled.isoformat()), headers=HEADERS)
+
+    assert response.status_code == 422
+    assert "pickup" in response.json()["detail"].lower()
+    assert database.rpc_calls == []
+
+
+def test_a_pickup_time_needs_a_timezone(client, menu_database, database, signed_in):
+    scheduled = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(tzinfo=None)
+
+    response = client.post("/orders", json=meal(scheduledFor=scheduled.isoformat()), headers=HEADERS)
+
+    assert response.status_code == 422
+    assert database.rpc_calls == []
+
+
+def test_a_retry_returns_its_saved_order_after_the_pickup_time_became_too_soon(
+    client, menu_database, database, signed_in,
+):
+    # The first request saved the order, but its answer was lost. The retry arrives when the
+    # pickup time is only 5 minutes away, which a new order could not use.
+    scheduled = datetime.now(timezone.utc) + timedelta(minutes=5)
+    database.rows[0]["idempotency_key"] = KEY
+    database.rows[0]["scheduled_for"] = scheduled.isoformat()
+
+    retry = client.post("/orders", json=meal(scheduledFor=scheduled.isoformat()), headers=HEADERS)
+
+    assert retry.status_code == 201
+    assert retry.json()["id"] == ORDER_ID
+    assert database.rpc_calls == []
+
+
+@pytest.mark.parametrize(("details", "message"), [
+    ("pickup_too_soon", "Choose a pickup time at least 10 minutes from now."),
+    ("pickup_too_far", "Pickup can be scheduled up to 7 days ahead."),
+])
+def test_a_pickup_time_the_database_rejects_gets_a_pickup_message(
+    client, menu_database, database, signed_in, details, message,
+):
+    # The API's check passed, but the time was too soon by the time the database saw it.
+    scheduled = datetime.now(timezone.utc) + timedelta(minutes=11)
+    database.rpc_error = APIError({"message": "place_scheduled_order: private", "code": "PT422", "details": details})
+
+    response = client.post("/orders", json=meal(scheduledFor=scheduled.isoformat()), headers=HEADERS)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == message
 
 
 def test_a_sauce_is_saved_only_for_the_item_that_offers_it():
