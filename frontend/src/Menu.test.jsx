@@ -8,9 +8,9 @@ import { getSupabase } from './supabase.js';
 vi.mock('./CrowdMeter.jsx', () => ({ CrowdMeter: () => null, CrowdMeterControls: () => null }));
 vi.mock('./supabase.js', () => ({ getSupabase: vi.fn() }));
 const catalog = [
-  { id: 'burger', name: 'Burger', category: 'Grill Main', swipeType: 'Entry', available: true, description: 'Grilled', label: '' },
-  { id: 'fries', name: 'Fries', category: 'Sides', swipeType: 'Side', available: true, description: '', label: 'Vegan' },
-  { id: 'tea', name: 'Tea', category: 'Drinks', swipeType: 'Drink', available: true, description: '', label: '' },
+  { id: 'burger', name: 'Burger', category: 'Grill Main', swipeType: 'Entry', available: true, stockCount: 10, description: 'Grilled', label: '' },
+  { id: 'fries', name: 'Fries', category: 'Sides', swipeType: 'Side', available: true, stockCount: 10, description: '', label: 'Vegan' },
+  { id: 'tea', name: 'Tea', category: 'Drinks', swipeType: 'Drink', available: true, stockCount: 10, description: '', label: '' },
 ];
 const meal = () => ({ swipes: 1, items: { burger: 1, fries: 1, tea: 1 }, reviewedTypes: { burger: 'Entry', fries: 'Side', tea: 'Drink' } });
 const response = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
@@ -61,7 +61,7 @@ it('shows a sold-out item after the menu refreshes in the background', async () 
   const add = await screen.findByRole('button', { name: 'Add Burger' });
   expect(add).toBeEnabled();
   fetch.mockImplementation(async (url) => {
-    if (url === '/api/menu') return response(catalog.map((item) => ({ ...item, available: item.id !== 'burger' })));
+    if (url === '/api/menu') return response(catalog.map((item) => ({ ...item, available: item.id !== 'burger', stockCount: item.id === 'burger' ? 0 : 10 })));
     return response(validReview());
   });
   document.dispatchEvent(new Event('visibilitychange'));
@@ -86,7 +86,7 @@ it('rejects duplicate or malformed marker lists', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
 });
 it('cannot add unavailable items', async () => {
-  fetch.mockResolvedValueOnce(response(catalog.map((i) => ({ ...i, available: false })))); render(<Menu />);
+  fetch.mockResolvedValueOnce(response(catalog.map((i) => ({ ...i, available: false, stockCount: 0 })))); render(<Menu />);
   expect(await screen.findByRole('button', { name: 'Add Burger' })).toBeDisabled();
 });
 it('shows quantities and total, checks server, and retains cart after success', async () => {
@@ -172,7 +172,7 @@ it('builds a meal through clicks and the header returns from checkout to the sum
 it('refreshes catalog without dropping a saved cart or its reviewed classifications', async () => {
   localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(meal())); render(<Menu />);
   await screen.findByRole('button', { name: 'Add Burger' });
-  fetch.mockResolvedValueOnce(response(catalog.map((i) => ({ ...i, available: i.id !== 'burger' }))));
+  fetch.mockResolvedValueOnce(response(catalog.map((i) => ({ ...i, available: i.id !== 'burger', stockCount: i.id === 'burger' ? 0 : 10 }))));
   fireEvent(document, new Event('visibilitychange'));
   await screen.findByText(/Sold out. Pick something else./);
   expect(JSON.parse(localStorage.getItem(CART_STORAGE_KEY)).items.burger).toBe(1);

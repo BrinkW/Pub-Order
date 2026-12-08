@@ -1,6 +1,6 @@
 // Kitchen staff see every order and move it between Received, Preparing, Ready, and Collected.
 import { useEffect, useRef, useState } from 'react';
-import { loadMenu, setItemAvailability } from './menu-api.js';
+import { loadMenu, restockItem } from './menu-api.js';
 import { CrowdMeterControls } from './CrowdMeter.jsx';
 import PubHeader from './PubHeader.jsx';
 import { emailStudent, loadOrders, updateOrderStatus } from './order-api.js';
@@ -17,6 +17,8 @@ export default function Kitchen({ email, onSignOut }) {
   const [menu, setMenu] = useState([]);
   const [menuError, setMenuError] = useState('');
   const heading = useRef(null);
+  // Bumped by every restock, so a menu refresh that started before it can't undo it.
+  const menuChanges = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -29,12 +31,27 @@ export default function Kitchen({ email, onSignOut }) {
       if (controller.signal.aborted) return;
       setError(failure.message); setState('error');
     });
-    loadMenu(controller.signal).then((items) => {
-      if (!controller.signal.aborted) setMenu(items);
-    }).catch((failure) => {
-      if (!controller.signal.aborted) setMenuError(failure.message);
-    });
-    return () => controller.abort();
+    function refreshMenu(background) {
+      const changes = menuChanges.current;
+      loadMenu(controller.signal).then((items) => {
+        if (controller.signal.aborted || changes !== menuChanges.current) return;
+        setMenu(items); setMenuError('');
+      }).catch((failure) => {
+        if (!controller.signal.aborted && !background) setMenuError(failure.message);
+      });
+    }
+    refreshMenu(false);
+    // Students' orders use up stock, so keep the counts current while the page is open.
+    const timer = setInterval(() => refreshMenu(true), 10000);
+    function onVisible() {
+      if (!document.hidden) refreshMenu(true);
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [attempt]);
 
   useEffect(() => { if (state !== 'loading') heading.current?.focus(); }, [state]);
@@ -55,15 +72,16 @@ export default function Kitchen({ email, onSignOut }) {
     }
   }
 
-  async function toggleSoldOut(item) {
+  async function restock(item) {
     if (savingId) return;
     setSavingId(item.id); setRowError('');
     try {
-      const result = await setItemAvailability(item.id, !item.available);
+      const result = await restockItem(item.id);
       if (result.signInRequired) { setState('signIn'); return; }
       if (result.forbidden) { setRowError('This account cannot change the menu.'); return; }
       if (result.notFound) { setRowError('That item is no longer on the menu.'); return; }
-      setMenu((current) => current.map((entry) => (entry.id === result.item.id ? { ...entry, available: result.item.available } : entry)));
+      menuChanges.current += 1;
+      setMenu((current) => current.map((entry) => (entry.id === result.item.id ? { ...entry, ...result.item } : entry)));
     } catch (failure) {
       setRowError(failure.message);
     } finally {
@@ -100,7 +118,7 @@ export default function Kitchen({ email, onSignOut }) {
         <section className="order-hero">
           <p className="menu-eyebrow">Kitchen</p>
           <h1 ref={heading} tabIndex={-1}>Orders</h1>
-          <p>Update an order’s status, or mark a menu item sold out so students cannot order it.</p>
+          <p>Update an order’s status, or restock a menu item to its default amount.</p>
         </section>
 
         <CrowdMeterControls />
@@ -115,14 +133,14 @@ export default function Kitchen({ email, onSignOut }) {
         {state === 'ready' && open.length > 0 && <OrderGroup title="Open" orders={open} savingId={savingId} emailedStatus={emailedStatus} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
         {state === 'ready' && closed.length > 0 && <OrderGroup title="Closed" orders={closed} savingId={savingId} emailedStatus={emailedStatus} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
         {menuError && <p className="order-refresh-error" role="alert">{menuError}</p>}
-        {menu.length > 0 && <MenuStock items={menu} savingId={savingId} onToggle={toggleSoldOut} />}
+        {menu.length > 0 && <MenuStock items={menu} savingId={savingId} onRestock={restock} />}
         {rowError && <p className="order-refresh-error" role="alert">{rowError}</p>}
       </main>
     </div>
   );
 }
 
-function MenuStock({ items, savingId, onToggle }) {
+function MenuStock({ items, savingId, onRestock }) {
   return (
     <section className="order-group" aria-labelledby="kitchen-menu">
       <h2 id="kitchen-menu">Menu</h2>
@@ -130,16 +148,15 @@ function MenuStock({ items, savingId, onToggle }) {
         {items.map((item) => <li key={item.id} className="order-row">
           <div className="order-row-main">
             <strong>{item.name}</strong>
-            <span className="order-row-meta">{item.category} · {item.swipeType}</span>
+            <span className="order-row-meta">{item.category} · {item.swipeType} · Stock: {item.stockCount}</span>
           </div>
           <button
             type="button"
             className="menu-add"
-            aria-pressed={!item.available}
             disabled={Boolean(savingId)}
-            onClick={() => onToggle(item)}
+            onClick={() => onRestock(item)}
           >
-            {item.available ? 'Mark sold out' : 'Sold out'}
+            Restock to 10
           </button>
         </li>)}
       </ul>

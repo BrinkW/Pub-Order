@@ -8,7 +8,7 @@ import { MENU_ITEMS } from './menu-data.js';
 
 vi.mock('./CrowdMeter.jsx', () => ({ CrowdMeter: () => null, CrowdMeterControls: () => null }));
 
-const catalog = MENU_ITEMS.map((item) => ({ ...item, available: true }));
+const catalog = MENU_ITEMS.map((item) => ({ ...item, available: true, stockCount: 10 }));
 const entrees = catalog.filter((item) => item.swipeType === 'Entry');
 
 beforeEach(() => {

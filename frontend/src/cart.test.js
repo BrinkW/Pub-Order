@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { MENU_ITEMS } from './menu-data.js';
 import { addToMeal, filterMenu, getCartSummary, MAX_SWIPES, restoreCart, setCustomizations, setQuantity, setSwipes, checkoutErrors, emptyCart, withCheckoutKey } from './cart.js';
-const menu = MENU_ITEMS.map((item) => ({ ...item, available: true }));
+const menu = MENU_ITEMS.map((item) => ({ ...item, available: true, stockCount: 10 }));
 const meal = () => ({ swipes: 1, items: { 'pub-burger': 1, 'straight-cut-fries': 1, 'sweet-tea': 1 }, reviewedTypes: {} });
 
 test('one swipe holds exactly one entry, side, and drink', () => {
@@ -12,7 +12,7 @@ test('one swipe holds exactly one entry, side, and drink', () => {
   expect(checkoutErrors(cart, menu)).toEqual([]);
 });
 test('database-only IDs work without changes to frontend constants', () => {
-  const catalog = [{ id: 'new-special', name: 'Special', swipeType: 'Entry', available: true }];
+  const catalog = [{ id: 'new-special', name: 'Special', swipeType: 'Entry', available: true, stockCount: 10 }];
   expect(setQuantity(emptyCart(), 'new-special', 1, catalog).items['new-special']).toBe(1);
 });
 test('entry capacity is enforced and milkshakes remain entries', () => {
@@ -62,6 +62,18 @@ test('empty, incomplete, over-capacity, and invalid carts cannot pass review', (
 });
 test('unavailable items fail review', () => {
     expect(checkoutErrors(meal(), menu.map((i) => ({ ...i, available: i.id !== 'pub-burger' })))[0]).toMatch(/sold out/);
+});
+test('stock limits quantity edits and checkout review', () => {
+  const lowStock = menu.map((item) => (item.id === 'pub-burger' ? { ...item, stockCount: 1 } : item));
+  const cart = { ...meal(), swipes: 2, items: { ...meal().items, 'pub-burger': 2 } };
+  expect(setQuantity(meal(), 'pub-burger', 2, lowStock)).toEqual(meal());
+  expect(checkoutErrors(cart, lowStock)).toContain('Only 1 Pub Burger left. Lower the quantity or pick something else.');
+});
+test('a quantity above the current stock can still be lowered, but not raised', () => {
+  const lowStock = menu.map((item) => (item.id === 'pub-burger' ? { ...item, stockCount: 1 } : item));
+  const cart = { ...meal(), swipes: 3, items: { ...meal().items, 'pub-burger': 3 } };
+  expect(setQuantity(cart, 'pub-burger', 2, lowStock).items['pub-burger']).toBe(2);
+  expect(setQuantity({ ...cart, items: { ...cart.items, 'pub-burger': 2 } }, 'pub-burger', 3, lowStock).items['pub-burger']).toBe(2);
 });
 test('quantity edits preserve original classification for server change detection', () => {
   let cart = setQuantity(emptyCart(), 'pub-burger', 1, menu);

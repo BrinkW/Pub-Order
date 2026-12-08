@@ -17,7 +17,16 @@ from postgrest.exceptions import APIError
 from supabase import create_client
 
 # Shared helpers and settings from the US3 order integration tests.
-from test_orders_database import IS_LOCAL, SERVICE_KEY, SETTINGS, TEST_EMAIL, TEST_PASSWORD, place, sign_in
+from test_orders_database import (
+    IS_LOCAL,
+    MEAL_ITEM_IDS,
+    SERVICE_KEY,
+    SETTINGS,
+    TEST_EMAIL,
+    TEST_PASSWORD,
+    place,
+    sign_in,
+)
 
 from app import queue
 from app.orders import user_client
@@ -40,6 +49,13 @@ def admin():
 @pytest.fixture(scope="module")
 def student():
     return sign_in(TEST_EMAIL, TEST_PASSWORD)
+
+
+@pytest.fixture(autouse=True)
+def reset_meal_stock(admin):
+    admin.table("menu_items").update({"stock_count": 10}).in_("id", MEAL_ITEM_IDS).execute()
+    yield
+    admin.table("menu_items").update({"stock_count": 10}).in_("id", MEAL_ITEM_IDS).execute()
 
 
 @pytest.fixture(scope="module")

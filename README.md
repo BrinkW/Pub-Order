@@ -194,6 +194,8 @@ GitHub Actions publishes a Docker image for each successful build on `main`. Ren
 
 **Kitchen accounts.** Every sign-up is a student (SEC-01). Kitchen access is granted only in the database: `update public.profiles set role = 'kitchen' where user_id = (select id from auth.users where email = '<staff email>');` in that project's SQL editor.
 
+**Menu stock.** Each menu item starts with 10 servings. Placing an order decrements the selected items atomically, cancelling a new order returns those servings, and reaching zero automatically marks the item unavailable. Kitchen staff can use the kitchen screen to reset an item to 10.
+
 ## Team
 
 This project is being developed as a group project at Vanderbilt University.
