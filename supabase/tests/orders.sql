@@ -2,6 +2,15 @@
 -- Everything runs in one transaction that is rolled back, so nothing is left behind.
 begin;
 
+do $$
+begin
+  if position(
+    'for update of m' in lower(pg_get_functiondef('public.place_order(uuid,integer,jsonb)'::regprocedure))
+  ) = 0 then
+    raise exception 'US-36: place_order must lock selected menu rows before checking availability';
+  end if;
+end $$;
+
 insert into auth.users (id, email) values
   ('00000000-0000-4000-8000-00000000000a', 'order-test-a@vanderbilt.edu'),
   ('00000000-0000-4000-8000-00000000000b', 'order-test-b@vanderbilt.edu');
