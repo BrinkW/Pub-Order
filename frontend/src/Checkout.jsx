@@ -26,7 +26,8 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
   const [scheduleMode, setScheduleMode] = useState(cart.scheduledFor ? 'later' : 'asap');
   // The window moves with the clock, so a time that was fine when checkout opened can become too soon.
   const [now, setNow] = useState(() => Date.now());
-  const activeRequest = useRef(0);
+  const activeRequest = useRef(0); // the latest review; a newer one makes older answers stale
+  const placeRequest = useRef(0); // the latest Place order; menu refreshes don't touch it
   const heading = useRef(null);
   const problemTitle = useId();
   useEffect(() => { heading.current?.focus(); }, []);
@@ -38,7 +39,11 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
   const errors = checkoutErrors(cart, catalog);
   const { earliest, latest } = pickupWindow(now);
   const scheduled = cart.scheduledFor ? new Date(cart.scheduledFor) : null;
-  const scheduleError = scheduleMode === 'later' ? pickupProblem(scheduled, { earliest, latest }) : '';
+  // A checkout key means this exact cart was already sent, and any change to it drops the key.
+  // Resending it is a retry: the server returns the saved order before it looks at the pickup
+  // time, so the browser must not block it because the time has since become too soon.
+  const retrying = Boolean(cart.checkoutKey && scheduled);
+  const scheduleError = scheduleMode === 'later' && !retrying ? pickupProblem(scheduled, { earliest, latest }) : '';
   // Adding a checkout key doesn't change the meal, so it must not reset the review.
   const meal = JSON.stringify([cart.swipes, cart.items, cart.reviewedTypes, cart.customizations]);
 
@@ -61,7 +66,9 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
   }
 
   useEffect(() => {
-    setResult(null); setError(''); setSignInRequired(false); setPlacing(false);
+    // Only the review resets here. An order that is saving keeps `placing` (and the pickup
+    // controls locked) until its own request finishes, even when the menu refreshes meanwhile.
+    setResult(null); setError(''); setSignInRequired(false);
     reviewCurrent();
     return () => { activeRequest.current += 1; };
     // Review again whenever the meal or the menu changes. The checkout key is not part of the meal.
@@ -70,7 +77,7 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
 
   async function submit() {
     if (placing || checking || errors.length || signInRequired || (result && !result.canSubmit)) return;
-    if (scheduleMode === 'later') {
+    if (scheduleMode === 'later' && !retrying) {
       // Check against the clock now, not the last timer tick.
       const current = Date.now();
       setNow(current);
@@ -96,7 +103,8 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
       }
     }
     const keyed = onEnsureCheckoutKey ? onEnsureCheckoutKey() : cart;
-    const request = ++activeRequest.current;
+    const request = ++placeRequest.current;
+    activeRequest.current += 1; // an older review answer must not replace this order's outcome
     setClosedProblem('');
     setPlacing(true); setError(''); setSignInRequired(false);
     try {
@@ -106,15 +114,15 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
         onOrderPlaced?.(outcome.order, keyed.checkoutKey);
         return;
       }
-      if (request !== activeRequest.current) return;
+      if (request !== placeRequest.current) return;
       const latest = outcome.issues ? await reviewCart(keyed, catalog) : outcome;
-      if (request !== activeRequest.current) return;
+      if (request !== placeRequest.current) return;
       if (latest.signInRequired) setSignInRequired(true);
       else setResult(latest);
     } catch (failure) {
-      if (request === activeRequest.current) setError(failure.message);
+      if (request === placeRequest.current) setError(failure.message);
     } finally {
-      if (request === activeRequest.current) setPlacing(false);
+      if (request === placeRequest.current) setPlacing(false);
     }
   }
 
