@@ -13,7 +13,7 @@ export default function Kitchen({ email, onSignOut }) {
   const [attempt, setAttempt] = useState(0);
   const [savingId, setSavingId] = useState('');
   const [rowError, setRowError] = useState('');
-  const [emailedId, setEmailedId] = useState('');
+  const [emailedStatus, setEmailedStatus] = useState('');
   const [menu, setMenu] = useState([]);
   const [menuError, setMenuError] = useState('');
   const [now, setNow] = useState(() => Date.now());
@@ -80,14 +80,14 @@ export default function Kitchen({ email, onSignOut }) {
 
   async function notifyStudent(order) {
     if (savingId) return;
-    setSavingId(order.id); setRowError(''); setEmailedId('');
+    setSavingId(order.id); setRowError(''); setEmailedStatus('');
     try {
       const result = await emailStudent(order.id);
       if (result.signInRequired) { setState('signIn'); return; }
       if (result.forbidden) { setRowError('This account cannot email students.'); return; }
       if (result.notFound) { setRowError('That order is no longer available.'); return; }
       if (result.noEmail) { setRowError('This order does not have a student email address.'); return; }
-      setEmailedId(order.id);
+      setEmailedStatus(`${order.id}:${order.status}`);
     } catch (failure) {
       setRowError(failure.message);
     } finally {
@@ -121,9 +121,9 @@ export default function Kitchen({ email, onSignOut }) {
           <button className="menu-add" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
         </div>}
         {state === 'ready' && orders.length === 0 && <div className="order-message"><p>No orders yet.</p></div>}
-        {state === 'ready' && open.length > 0 && <OrderGroup title="Open" orders={open} savingId={savingId} emailedId={emailedId} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
-        {state === 'ready' && later.length > 0 && <OrderGroup title="Scheduled for later" orders={later} savingId={savingId} emailedId={emailedId} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
-        {state === 'ready' && closed.length > 0 && <OrderGroup title="Closed" orders={closed} savingId={savingId} emailedId={emailedId} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
+        {state === 'ready' && open.length > 0 && <OrderGroup title="Open" orders={open} savingId={savingId} emailedStatus={emailedStatus} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
+        {state === 'ready' && later.length > 0 && <OrderGroup title="Scheduled for later" orders={later} savingId={savingId} emailedStatus={emailedStatus} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
+        {state === 'ready' && closed.length > 0 && <OrderGroup title="Closed" orders={closed} savingId={savingId} emailedStatus={emailedStatus} onChangeStatus={changeStatus} onNotify={notifyStudent} />}
         {menuError && <p className="order-refresh-error" role="alert">{menuError}</p>}
         {menu.length > 0 && <MenuStock items={menu} savingId={savingId} onToggle={toggleSoldOut} />}
         {rowError && <p className="order-refresh-error" role="alert">{rowError}</p>}
@@ -157,7 +157,7 @@ function MenuStock({ items, savingId, onToggle }) {
   );
 }
 
-function OrderGroup({ title, orders, savingId, emailedId, onChangeStatus, onNotify }) {
+function OrderGroup({ title, orders, savingId, emailedStatus, onChangeStatus, onNotify }) {
   const id = `kitchen-${title.toLowerCase().replace(/\s+/g, '-')}`;
   return (
     <section className="order-group" aria-labelledby={id}>
@@ -190,7 +190,7 @@ function OrderGroup({ title, orders, savingId, emailedId, onChangeStatus, onNoti
                 disabled={Boolean(savingId)}
                 onClick={() => onNotify(order)}
               >
-                {emailedId === order.id ? 'Email sent' : 'Email student'}
+                {emailedStatus === `${order.id}:${order.status}` ? 'Email sent' : 'Email student'}
               </button>
             </div> : null}
           </div>

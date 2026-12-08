@@ -117,4 +117,22 @@ describe('Kitchen orders', () => {
     expect(emailStudent).toHaveBeenCalledWith(ID);
     expect(await screen.findByRole('button', { name: 'Email sent' })).toBeInTheDocument();
   });
+
+  it('offers a new email after the order moves to another status', async () => {
+    loadOrders.mockResolvedValue({ orders: [order] });
+    emailStudent.mockResolvedValue({ delivered: true });
+    updateOrderStatus.mockResolvedValue({ order: { ...order, status: 'Preparing' } });
+    const user = userEvent.setup();
+    render(<Kitchen email="kitchen@puborder.test" onSignOut={vi.fn()} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Email student' }));
+    expect(await screen.findByRole('button', { name: 'Email sent' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Preparing' }));
+    await user.click(await screen.findByRole('button', { name: 'Email student' }));
+
+    expect(emailStudent).toHaveBeenCalledTimes(2);
+    expect(emailStudent).toHaveBeenNthCalledWith(2, ID);
+    expect(await screen.findByRole('button', { name: 'Email sent' })).toBeInTheDocument();
+  });
 });
