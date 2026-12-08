@@ -8,32 +8,40 @@ The goal of the project is to allow students to view available menu items, place
 
 ## Features
 
-- Student login and authentication
-- View current menu items
-- See Pub dietary-preference and allergen markers on each menu item
-- See the latest crowd level reported by Pub staff
-- Add items to a cart
-- Place food orders
-- View order status
-- Simple interface designed for Vanderbilt students
-- Staff controls for Low, Moderate, or Busy crowd levels
+**Students**
+
+- Sign in or sign up with a Vanderbilt email (other addresses are refused)
+- Browse the menu with Pub dietary-preference and allergen markers on each item
+- See the staff-reported crowd level, the number of orders in the queue and an estimated wait
+- Build a meal swipe step by step (entrée, optional side, drink) with customizations
+- Order for pickup as soon as possible, or schedule pickup from 15 minutes to 7 days ahead
+- Track pickup status live, cancel an order while it's still Received, and order a past meal again
+- In-app and optional browser alerts when an order is being prepared or ready
+
+**Kitchen staff**
+
+- See incoming orders, with meals scheduled for later listed separately
+- Move orders through Received, Preparing, Ready and Collected, and email the student the current status
+- Set the crowd level to Low, Moderate or Busy
+- See each item's stock (10 at a time); items sell out at zero, and staff restock them to 10
 
 Menu markers were verified against Vanderbilt NetNutrition for The Pub at Overcup Oak on November 11, 2026. Dining data can change; students with dietary restrictions should confirm current information with Campus Dining staff.
 
 ## User guide
 
 1. Choose **Browse menu** to see what's available, or sign in with a Vanderbilt email. On the hosted app, confirm a new account using the email link.
-2. Choose an entrée and a drink, with an optional side. Review your meal and select **Place order**. If you started as a guest, you can sign in without losing your cart.
+2. Check the crowd level and the estimated wait at the top of the menu. Then build your meal one step at a time: an entrée, an optional side (or **No side**), and a drink. Use **Customize** to change toppings or sauces. Each item shows how many are left, and one that has run out shows **Out of stock**.
 
-   ![Student menu with the crowd meter, meal-swipe steps, and cart](docs/screenshots/student-menu.png)
+   ![Student menu with the crowd level, queue and wait estimate, meal-swipe steps, and cart](docs/screenshots/student-menu.png)
 
-3. Open **My orders** to track pickup status, cancel an order that is still **Received**, or use **Order again** on a completed order.
+3. Review your meal. Under **Pickup time**, keep **As soon as possible** or choose **Schedule for later** and pick a date and time from 15 minutes to 7 days ahead. Select **Place order**. If you started as a guest, you can sign in without losing your cart.
+4. Open **My orders** to track pickup status (it updates live), cancel an order that is still **Received**, or use **Order again** on a completed order. Scheduled orders show their pickup time.
 
    ![Student order detail with the pickup status timeline and meal summary](docs/screenshots/order-tracking.png)
 
-4. With a kitchen account, open **Kitchen** to view incoming orders, update pickup status, and manage item availability and the crowd level.
+5. With a kitchen account, open **Kitchen**. Orders to prepare are under **Open**; meals scheduled more than 30 minutes ahead wait under **Scheduled for later**, soonest first, and move to Open as pickup gets close. Change an order's status with its buttons, and use **Email student** to send the current status. Set the crowd level at the top. Under **Menu**, each item shows its stock; **Restock to 10** refills it.
 
-   ![Kitchen dashboard with crowd-level controls and open orders](docs/screenshots/kitchen-dashboard.png)
+   ![Kitchen dashboard with crowd-level controls, open and scheduled orders, and menu stock](docs/screenshots/kitchen-dashboard.png)
 
 ### Test accounts for graders
 
