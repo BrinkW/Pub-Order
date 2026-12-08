@@ -211,6 +211,57 @@ describe('Placing an order', () => {
     expect(savedCart().items).toEqual(meal.items);
   });
 
+  // The burger is now sold out, as it is once the saved order took the last one.
+  async function burgerSellsOut() {
+    const soldOut = catalog.map((item) => ({ ...item, available: item.id !== 'burger', stockCount: item.id === 'burger' ? 0 : 10 }));
+    const base = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => (url === '/api/menu' ? response(soldOut) : base(url, init)));
+    const menuLoads = () => fetch.mock.calls.filter(([url]) => url === '/api/menu').length;
+    const before = menuLoads();
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await vi.waitFor(() => expect(menuLoads()).toBe(before + 1));
+    // Let the refreshed menu reach checkout.
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 50); }));
+  }
+
+  it('resends an unchanged order with its checkout key even after its item sold out', async () => {
+    // The first attempt saved the order and took the last burger, but its answer was lost.
+    orderResponses.push(response({ detail: 'Could not save your order.' }, 503));
+    const user = await openValidatedReview();
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+    expect(await screen.findByText(/Could not place your order/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    const firstKey = JSON.parse(orderCalls()[0][1].body).idempotencyKey;
+
+    await burgerSellsOut();
+
+    expect(screen.queryByText('Burger is sold out. Pick something else.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+    await vi.waitFor(() => expect(onOrderPlaced).toHaveBeenCalledWith(order));
+    expect(JSON.parse(orderCalls()[1][1].body).idempotencyKey).toBe(firstKey);
+  });
+
+  it('checks the cart again once the server refuses a resent order', async () => {
+    orderResponses.push(response({ detail: 'Could not save your order.' }, 503));
+    orderResponses.push(response({ detail: { message: 'Your meal needs review before ordering.', issues: [{ id: 'burger', code: 'unavailable', message: 'Burger is sold out. Pick something else.' }] } }, 409));
+    const user = await openValidatedReview();
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+    expect(await screen.findByText(/Could not place your order/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await burgerSellsOut();
+    reviewResponses.push(response({
+      ...validReview(), canSubmit: false,
+      issues: [{ id: 'burger', code: 'unavailable', message: 'Burger is sold out. Pick something else.' }],
+    }));
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    expect((await screen.findAllByText('Burger is sold out. Pick something else.')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Place order' })).toBeDisabled();
+    expect(orderCalls()).toHaveLength(2);
+    expect(onOrderPlaced).not.toHaveBeenCalled();
+  });
+
   it('retries a failed attempt with the same checkout key and keeps the cart meanwhile', async () => {
     orderResponses.push(response({ detail: 'Could not save your order.' }, 503));
     const user = await openValidatedReview();

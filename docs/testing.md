@@ -4,7 +4,7 @@ This page lists every automated test in the project: where it is and what it che
 
 **Totals:**
 - **Backend (pytest):** 262 tests: 218 unit, 44 integration
-- **Frontend (Vitest + React Testing Library):** 339 tests: 315 unit and component, 24 integration
+- **Frontend (Vitest + React Testing Library):** 341 tests: 317 unit and component, 24 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
 
@@ -548,6 +548,8 @@ Covers ordering from checkout (US3) with the real Menu, Checkout, cart rules and
 | [locks the pickup time while the order is saving, so the cart still empties](../frontend/src/place-order.test.jsx#L131) | The pickup controls are disabled while Place order is saving, so the checkout key can't change and the cart empties once the order is saved. |
 | [keeps the pickup time locked when the menu refreshes while the order is saving](../frontend/src/place-order.test.jsx#L147) | A menu refresh during Place order re-reviews the meal but leaves the order saving and the pickup controls locked, so the cart empties and only one order is sent. |
 | [resends an unchanged order with its checkout key even when the pickup time is now too soon](../frontend/src/place-order.test.jsx#L171) | After a failed attempt, retrying the unchanged cart sends the same key and pickup time even once the time is under 15 minutes away, so a saved order whose answer was lost still comes back. |
+| [resends an unchanged order with its checkout key even after its item sold out](../frontend/src/place-order.test.jsx#L227) | **US-37:** the saved order took the last burger but its answer was lost. After the menu shows the burger sold out, the unchanged cart is still resent with the same key, and the saved order comes back. |
+| [checks the cart again once the server refuses a resent order](../frontend/src/place-order.test.jsx#L244) | When the server answers the resent key with 409 (no order was saved), the sold-out item is shown and Place order is disabled again. |
 | [does not place an order whose pickup time became too soon while checkout was open](../frontend/src/place-order.test.jsx#L191) | The pickup window follows the clock: a time that was 20 minutes away is refused 10 minutes later, and no order is sent. |
 | [shows the reason the server gives for refusing a pickup time](../frontend/src/place-order.test.jsx#L203) | A 422 about the pickup time shows the server's message, and the cart is kept. |
 

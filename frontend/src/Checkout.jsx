@@ -23,6 +23,7 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
   const [signInRequired, setSignInRequired] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [closedProblem, setClosedProblem] = useState('');
+  const [refusedKey, setRefusedKey] = useState(''); // a checkout key the server answered with 409
   const [scheduleMode, setScheduleMode] = useState(cart.scheduledFor ? 'later' : 'asap');
   // The window moves with the clock, so a time that was fine when checkout opened can become too soon.
   const [now, setNow] = useState(() => Date.now());
@@ -40,10 +41,14 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
   const { earliest, latest } = pickupWindow(now);
   const scheduled = cart.scheduledFor ? new Date(cart.scheduledFor) : null;
   // A checkout key means this exact cart was already sent, and any change to it drops the key.
-  // Resending it is a retry: the server returns the saved order before it looks at the pickup
-  // time, so the browser must not block it because the time has since become too soon.
-  const retrying = Boolean(cart.checkoutKey && scheduled);
+  // Resending it is a retry: the server returns the saved order before it checks the menu,
+  // stock or pickup time. That order may have used up the last of an item, so the browser's
+  // own checks must not block the retry; they apply again once the server refuses the key.
+  const resend = Boolean(cart.checkoutKey) && cart.checkoutKey !== refusedKey;
+  const retrying = resend && Boolean(scheduled);
   const scheduleError = scheduleMode === 'later' && !retrying ? pickupProblem(scheduled, { earliest, latest }) : '';
+  const blockingErrors = resend ? [] : errors;
+  const menuIssues = resend ? [] : result?.issues || [];
   // Adding a checkout key doesn't change the meal, so it must not reset the review.
   const meal = JSON.stringify([cart.swipes, cart.items, cart.reviewedTypes, cart.customizations]);
 
@@ -76,7 +81,8 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
   }, [meal, catalog]);
 
   async function submit() {
-    if (placing || checking || errors.length || signInRequired || (result && !result.canSubmit)) return;
+    if (placing || signInRequired) return;
+    if (!resend && (checking || errors.length || (result && !result.canSubmit))) return;
     if (scheduleMode === 'later' && !retrying) {
       // Check against the clock now, not the last timer tick.
       const current = Date.now();
@@ -84,7 +90,7 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
       if (pickupProblem(scheduled, pickupWindow(current))) return;
     }
     let review = result?.canSubmit ? result : null;
-    if (!review) {
+    if (!review && !resend) {
       const request = ++activeRequest.current;
       setClosedProblem('');
       setChecking(true); setError(''); setSignInRequired(false);
@@ -115,6 +121,8 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
         return;
       }
       if (request !== placeRequest.current) return;
+      // The server refused this key, so no order was saved with it: check the cart normally again.
+      if (outcome.issues) setRefusedKey(keyed.checkoutKey || '');
       const latest = outcome.issues ? await reviewCart(keyed, catalog) : outcome;
       if (request !== placeRequest.current) return;
       if (latest.signInRequired) setSignInRequired(true);
@@ -126,9 +134,10 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
     }
   }
 
-  const cannotPlace = checking || placing || errors.length > 0 || Boolean(scheduleError) || signInRequired || Boolean(result && !result.canSubmit) || (!result?.canSubmit && !error);
-  const problemKey = JSON.stringify([errors, error, signInRequired, result?.issues || []]);
-  const hasProblem = errors.length > 0 || Boolean(error) || signInRequired || Boolean(result?.issues.length);
+  const cannotPlace = placing || Boolean(scheduleError) || signInRequired ||
+    (!resend && (checking || errors.length > 0 || Boolean(result && !result.canSubmit) || (!result?.canSubmit && !error)));
+  const problemKey = JSON.stringify([blockingErrors, error, signInRequired, menuIssues]);
+  const hasProblem = blockingErrors.length > 0 || Boolean(error) || signInRequired || menuIssues.length > 0;
   const showProblem = hasProblem && !checking && !placing && closedProblem !== problemKey;
 
   useEffect(() => {
@@ -170,15 +179,15 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
     </fieldset>
     {showProblem && <div className="customize-backdrop" onMouseDown={() => setClosedProblem(problemKey)}>
       <section className="customize-dialog order-problem" role="dialog" aria-modal="true" aria-labelledby={problemTitle} onMouseDown={(event) => event.stopPropagation()}>
-        <h2 id={problemTitle}>{signInRequired && errors.length === 0 && !error && !result?.issues.length ? 'Sign in to continue' : 'This order needs a change'}</h2>
-        {errors.length > 0 && <ul role="alert">{errors.map((message) => <li key={message}>{message}</li>)}</ul>}
+        <h2 id={problemTitle}>{signInRequired && blockingErrors.length === 0 && !error && !menuIssues.length ? 'Sign in to continue' : 'This order needs a change'}</h2>
+        {blockingErrors.length > 0 && <ul role="alert">{blockingErrors.map((message) => <li key={message}>{message}</li>)}</ul>}
         {error && <p role="alert">{error}</p>}
         {signInRequired && <p role="alert">Sign in to continue. Your cart will stay here.</p>}
-        {result?.issues.length > 0 && <div role="alert"><h3>The menu changed</h3><ul>{result.issues.map((issue, i) => <li key={i}>{issue.message}</li>)}</ul></div>}
+        {menuIssues.length > 0 && <div role="alert"><h3>The menu changed</h3><ul>{menuIssues.map((issue, i) => <li key={i}>{issue.message}</li>)}</ul></div>}
         <div className="customize-actions">
           <button type="button" className="menu-text-button" onClick={() => setClosedProblem(problemKey)}>Close</button>
           {signInRequired && <button className="menu-add" onClick={onSignIn}>Sign in and keep cart</button>}
-          {result?.issues.length > 0 && <button className="menu-add" onClick={() => onAcceptChanges(result)}>Update my order</button>}
+          {menuIssues.length > 0 && <button className="menu-add" onClick={() => onAcceptChanges(result)}>Update my order</button>}
         </div>
       </section>
     </div>}
