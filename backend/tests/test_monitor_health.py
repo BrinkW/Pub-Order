@@ -21,11 +21,14 @@ spec.loader.exec_module(monitor)
 
 
 class FakeSite:
-    """Answers /api/health with the next queued (status, body) pair; repeats the last one."""
+    """Answers /api/health with the next queued (status, body) pair; repeats the last one.
+    /api/crowd answers from its own queue (a working crowd meter unless a test says otherwise)."""
 
-    def __init__(self, answers):
+    def __init__(self, answers, crowd=None):
         self.answers = list(answers)
+        self.crowd = list(crowd or [CROWD_OK])
         self.request_ids: list[str] = []
+        self.paths: list[str] = []
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -34,7 +37,9 @@ class FakeSite:
 
             def do_GET(self):
                 fake.request_ids.append(self.headers.get("X-Request-ID", ""))
-                status, body = fake.answers.pop(0) if len(fake.answers) > 1 else fake.answers[0]
+                fake.paths.append(self.path)
+                queue = fake.crowd if self.path.startswith("/api/crowd") else fake.answers
+                status, body = queue.pop(0) if len(queue) > 1 else queue[0]
                 data = body if isinstance(body, str) else json.dumps(body)
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -42,7 +47,8 @@ class FakeSite:
                 self.wfile.write(data.encode())
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/api/health"
+        self.root = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.url = f"{self.root}/api/health"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self):
@@ -52,14 +58,16 @@ class FakeSite:
 
 OK = (200, {"status": "ok", "version": "1.0.0", "commit": "abc1234", "database": "reachable"})
 DEGRADED = (503, {"status": "degraded", "version": "1.0.0", "commit": "abc1234", "database": "unreachable"})
+CROWD_OK = (200, {"level": "low", "updatedAt": None})
+CROWD_BROKEN = (500, {"detail": "Internal server error", "requestId": "monitor-crowd-x-1"})
 
 
 @pytest.fixture
 def site_factory():
     sites = []
 
-    def make(*answers):
-        site = FakeSite(answers)
+    def make(*answers, crowd=None):
+        site = FakeSite(answers, crowd)
         sites.append(site)
         return site
 
@@ -192,8 +200,81 @@ def test_any_unexpected_error_is_an_outage_not_a_crash(monkeypatch, error):
     assert "\n" not in result.detail
 
 
+def test_a_healthy_site_checks_health_then_the_crowd_meter(site_factory):
+    site = site_factory(OK)
+
+    result, tries = monitor.check_site(site.root, sleep=no_sleep)
+
+    assert result.healthy and len(tries) == 2
+    assert site.paths == ["/api/health", "/api/crowd"]
+    assert result.detail.endswith("; crowd meter OK")
+    assert (result.version, result.commit) == ("1.0.0", "abc1234")
+
+
+def test_a_broken_crowd_meter_is_an_outage_even_when_health_is_green(site_factory):
+    site = site_factory(OK, crowd=[CROWD_BROKEN])
+    pauses = []
+
+    result, tries = monitor.check_site(site.root, sleep=pauses.append)
+
+    assert not result.healthy
+    assert result.http_status == 500
+    assert result.detail == "crowd meter /api/crowd failing: HTTP 500, Internal server error"
+    assert (result.version, result.commit) == ("1.0.0", "abc1234")  # which release is broken
+    assert len(tries) == 4 and pauses == [30, 30]  # one health try, three crowd tries
+    assert result.request_id.startswith("monitor-crowd-")
+
+
+def test_the_crowd_meter_is_not_checked_while_health_fails(site_factory):
+    site = site_factory(DEGRADED)
+
+    result, _ = monitor.check_site(site.root, sleep=no_sleep)
+
+    assert not result.healthy
+    assert result.detail == "HTTP 503, status degraded, database unreachable"
+    assert "/api/crowd" not in site.paths
+
+
+@pytest.mark.parametrize(
+    ("answer", "detail"),
+    [
+        ({"unexpected": True}, "no crowd level in the answer"),
+        ({"level": None, "updatedAt": None}, "unknown crowd level 'None'"),
+        ({"level": "closed", "updatedAt": None}, "unknown crowd level 'closed'"),
+        ({"level": "low"}, "invalid updatedAt 'missing'"),
+        ({"level": "low", "updatedAt": 1733500000}, "invalid updatedAt '1733500000'"),
+    ],
+    ids=["no-level", "null-level", "unknown-level", "no-updated-at", "numeric-updated-at"],
+)
+def test_a_crowd_answer_the_frontend_would_reject_is_an_outage(site_factory, answer, detail):
+    site = site_factory(OK, crowd=[(200, answer)])
+
+    result, _ = monitor.check_site(site.root, sleep=no_sleep)
+
+    assert not result.healthy
+    assert detail in result.detail
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"level": "not_reported", "updatedAt": None},
+        {"level": "low", "updatedAt": "2026-12-07T12:00:00+00:00"},
+        {"level": "moderate", "updatedAt": "2026-12-07T12:00:00+00:00"},
+        {"level": "busy", "updatedAt": "2026-12-07T12:00:00+00:00"},
+    ],
+    ids=["not-reported", "low", "moderate", "busy"],
+)
+def test_every_crowd_answer_the_frontend_accepts_passes(site_factory, answer):
+    site = site_factory(OK, crowd=[(200, answer)])
+
+    result, _ = monitor.check_site(site.root, sleep=no_sleep)
+
+    assert result.healthy
+
+
 def test_main_still_reports_if_the_check_itself_crashes(monkeypatch, tmp_path):
-    def crash(url):
+    def crash(*args, **kwargs):
         raise RuntimeError("bug in check")
 
     monkeypatch.setattr(monitor, "check", crash)
