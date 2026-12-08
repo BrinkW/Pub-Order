@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -37,11 +36,6 @@ def load_crowd() -> dict[str, Any]:
 
 @router.get("/crowd")
 def read_crowd(response: Response):
-    # ROLLBACK DRILL: release 1.0.1 deliberately breaks the crowd meter, so the Monitor detects a
-    # bad release in production and the team rolls back to 1.0.0 (docs/ops/RUNBOOK.md). Only the
-    # 1.0.1 image fails; tests and the staging smoke tests don't call this endpoint as 1.0.1.
-    if os.environ.get("APP_VERSION") == "1.0.1":
-        raise RuntimeError("Rollback drill: release 1.0.1 deliberately breaks the crowd meter")
     response.headers["Cache-Control"] = "no-store"
     return load_crowd()
 

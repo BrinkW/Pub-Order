@@ -3,7 +3,7 @@
 This page lists every automated test in the project: where it is and what it checks. For how to run the tests, see [Running tests](../README.md#running-tests) in the README.
 
 **Totals:**
-- **Backend (pytest):** 265 tests: 221 unit, 44 integration
+- **Backend (pytest):** 262 tests: 218 unit, 44 integration
 - **Frontend (Vitest + React Testing Library):** 341 tests: 317 unit and component, 24 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
@@ -151,7 +151,6 @@ Covers `GET /crowd` and `PATCH /crowd` in [app/crowd.py](../backend/app/crowd.py
 | [`test_kitchen_staff_choose_the_current_level`](../backend/tests/test_crowd.py#L54) | Kitchen staff set the level through `set_crowd_level` and get the new level back. |
 | [`test_student_cannot_change_the_level`](../backend/tests/test_crowd.py#L67) | A student who tries to change the level gets 403. |
 | [`test_unknown_level_is_rejected`](../backend/tests/test_crowd.py#L79) ×4 | A level other than Low, Moderate or Busy, or none at all, gives 422. |
-| [`test_only_the_rollback_drill_release_breaks_the_crowd_meter`](../backend/tests/test_crowd.py#L86) ×3 | **Rollback drill:** only the 1.0.1 build fails with 500, so the Monitor catches that release in production; 1.0.0 and local builds work. Removed when the drill is reverted. |
 
 ### Settings: [test_config.py](../backend/tests/test_config.py)
 
