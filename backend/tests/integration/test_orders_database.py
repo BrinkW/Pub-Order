@@ -259,6 +259,34 @@ def test_a_fourth_order_in_progress_is_refused(client, admin, fresh_student):
     assert len(stored) == 3
 
 
+def test_meals_scheduled_for_later_do_not_count_as_orders_in_progress(client, fresh_student):
+    """US-35: three meals booked for later in the week leave room to order one now."""
+    token, _ = fresh_student
+    for days in (1, 2, 3):
+        later = datetime.now(timezone.utc) + timedelta(days=days)
+        assert place(client, token, scheduled_for=later.isoformat()).status_code == 201
+
+    assert place(client, token).status_code == 201
+
+
+def test_the_database_names_a_pickup_time_that_is_too_soon(admin, student):
+    """The API checks the window first, but the database function has the final say, with its
+    own errcode so the API doesn't report it as a changed menu."""
+    db = user_client(student[0])
+    soon = datetime.now(timezone.utc) + timedelta(minutes=2)
+    items = [{"id": item["id"], "quantity": 1} for item in FULL_MEAL]
+    key = str(uuid4())
+
+    with pytest.raises(APIError) as failure:
+        db.rpc("place_scheduled_order", {
+            "p_idempotency_key": key, "p_swipes": 1, "p_items": items, "p_scheduled_for": soon.isoformat(),
+        }).execute()
+
+    assert failure.value.code == "PT422"
+    assert failure.value.details == "pickup_too_soon"
+    assert stored_orders(admin, key) == []
+
+
 def test_retries_sent_together_at_the_limit_return_the_same_order(admin, fresh_student):
     """SEC-03 review on #38: with 2 orders in progress, the same order sent 4 times at once must
     save it once and return it to every request. Before the fix, a retry that arrived while

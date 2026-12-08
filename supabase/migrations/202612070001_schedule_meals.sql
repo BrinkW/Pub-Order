@@ -47,11 +47,14 @@ begin
     return v_order;
   end if;
 
+  -- PT422 (not 22023, which means the meal changed) so the API can name the pickup time.
   if p_scheduled_for is not null and p_scheduled_for < now() + interval '10 minutes' then
-    raise exception 'place_scheduled_order: pickup time is too soon' using errcode = '22023';
+    raise exception 'place_scheduled_order: pickup time is too soon'
+      using errcode = 'PT422', detail = 'pickup_too_soon';
   end if;
   if p_scheduled_for is not null and p_scheduled_for > now() + interval '7 days' then
-    raise exception 'place_scheduled_order: pickup time is too far away' using errcode = '22023';
+    raise exception 'place_scheduled_order: pickup time is too far away'
+      using errcode = 'PT422', detail = 'pickup_too_far';
   end if;
 
   v_order := public.place_order(p_idempotency_key, p_swipes, p_items);

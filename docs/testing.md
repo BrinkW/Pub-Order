@@ -3,8 +3,8 @@
 This page lists every automated test in the project: where it is and what it checks. For how to run the tests, see [Running tests](../README.md#running-tests) in the README.
 
 **Totals:**
-- **Backend (pytest):** 247 tests: 208 unit, 39 integration
-- **Frontend (Vitest + React Testing Library):** 318 tests: 294 unit and component, 24 integration
+- **Backend (pytest):** 257 tests: 215 unit, 42 integration
+- **Frontend (Vitest + React Testing Library):** 327 tests: 303 unit and component, 24 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
 
@@ -106,6 +106,11 @@ Covers `POST /orders`, `GET /orders` and `GET /orders/{id}` in [app/orders.py](.
 | Test | What it checks |
 |---|---|
 | [`test_place_order_saves_and_returns_the_order`](../backend/tests/test_orders.py#L118) | A valid meal calls `place_order` with the student's token, the key and the items, and returns the saved order (201). |
+| [`test_a_future_pickup_time_is_saved_and_returned`](../backend/tests/test_orders.py#L179) | **US-35:** a pickup time is sent to `place_scheduled_order` and returned as `scheduledFor`. |
+| [`test_a_pickup_time_must_be_soon_but_in_the_future`](../backend/tests/test_orders.py#L195) ×2 | A pickup time in the past or more than 7 days ahead gives 422 with a pickup message, and nothing is sent to the database. |
+| [`test_a_pickup_time_needs_a_timezone`](../backend/tests/test_orders.py#L205) | A pickup time without a timezone gives 422. |
+| [`test_a_retry_returns_its_saved_order_after_the_pickup_time_became_too_soon`](../backend/tests/test_orders.py#L214) | A retry of a saved scheduled order returns it (201) even though its pickup time is now too soon for a new order. |
+| [`test_a_pickup_time_the_database_rejects_gets_a_pickup_message`](../backend/tests/test_orders.py#L234) ×2 | When the database refuses the pickup time (errcode PT422, too soon or too far), the API answers 422 with that reason, not "the menu changed". |
 | [`test_meal_needing_review_is_not_saved`](../backend/tests/test_orders.py#L163) | An unavailable item gives 409 with the issues, and nothing is sent to the database. |
 | [`test_incomplete_meal_is_not_saved`](../backend/tests/test_orders.py#L173) | A meal missing a side and a drink gives 409 with composition issues. |
 | [`test_guest_cannot_place_an_order`](../backend/tests/test_orders.py#L182) | Without a token the request gets 401. |
@@ -270,6 +275,7 @@ Marked `integration`. No mocks: orders go through FastAPI, `app/orders.py` and t
 | Test | What it checks |
 |---|---|
 | [`test_placing_an_order_stores_it_in_the_database`](../backend/tests/integration/test_orders_database.py#L92) | **Stored result:** placing an order through the API stores one `orders` row (right student, Received, 1 swipe) and its three `order_items` rows. |
+| [`test_a_scheduled_pickup_is_stored_and_read_back`](../backend/tests/integration/test_orders_database.py#L119) | **US-35:** a pickup time 2 hours ahead is stored in `orders.scheduled_for` and returned. |
 | [`test_retrying_with_the_same_key_stores_one_order`](../backend/tests/integration/test_orders_database.py#L114) | Submitting twice with the same key returns the same order and stores only one. |
 | [`test_the_student_can_read_and_list_their_order`](../backend/tests/integration/test_orders_database.py#L127) | The student can read the order back and sees it in their list. |
 | [`test_another_student_cannot_read_the_order`](../backend/tests/integration/test_orders_database.py#L137) | **Failure path:** a second student gets 404 and doesn't see it in their list. |
@@ -279,6 +285,8 @@ Marked `integration`. No mocks: orders go through FastAPI, `app/orders.py` and t
 | [`test_database_function_rechecks_the_meal`](../backend/tests/integration/test_orders_database.py#L177) | **Failure path:** the database function itself refuses an incomplete meal (errcode 22023). |
 | [`test_a_fourth_order_in_progress_is_refused`](../backend/tests/integration/test_orders_database.py#L225) | **SEC-03 regression, failure path:** a new student places 3 orders; the 4th gives 429 "3 orders in progress" and stores nothing, while retrying the first order still returns it. Uses its own account, so the shared test user's orders don't count. |
 | [`test_retries_sent_together_at_the_limit_return_the_same_order`](../backend/tests/integration/test_orders_database.py#L247) | **SEC-03 regression, concurrency:** with 2 orders in progress, the same order is sent 4 times at once straight to `place_order`. It is stored once and every request gets it back; none gets a 429 for counting it as the 3rd order. |
+| [`test_meals_scheduled_for_later_do_not_count_as_orders_in_progress`](../backend/tests/integration/test_orders_database.py#L262) | **US-35:** a new student books 3 meals for the next 3 days and can still place a 4th order for now. |
+| [`test_the_database_names_a_pickup_time_that_is_too_soon`](../backend/tests/integration/test_orders_database.py#L272) | **Failure path:** `place_scheduled_order` called directly with a pickup 2 minutes away fails with errcode PT422 and detail `pickup_too_soon`, and stores nothing. |
 
 ### Integration: order confirmation and pickup tracking: [integration/test_order_tracking_database.py](../backend/tests/integration/test_order_tracking_database.py)
 
@@ -376,6 +384,8 @@ Covers [cart.js](../frontend/src/cart.js), which enforces the meal-swipe rules: 
 | [a meal can leave the side out](../frontend/src/cart.test.js#L207) | An entrée and a drink with no side pass review. |
 | [too many sides is still rejected](../frontend/src/cart.test.js#L211) | Two sides on one swipe gives "This order can only include one side." |
 | [review explains which part of the meal is short](../frontend/src/cart.test.js#L215) | Two swipes with one drink gives exactly one message: "This order needs 2 drinks. It has 1." |
+| [a scheduled time survives storage and changing it starts a new order attempt](../frontend/src/cart.test.js#L252) | **US-35:** the pickup time is kept in browser storage, and changing it drops the checkout key. |
+| [switching back to asap removes the time and invalid values are ignored](../frontend/src/cart.test.js#L261) | Choosing as soon as possible removes the time; an unreadable time is ignored, also when restored. |
 
 The last four cart tests cover the **checkout key**: `withCheckoutKey` adds one UUID and keeps it; a saved key survives a restore but an invalid one is dropped; changing the cart drops the key (it becomes a new order); a rejected change keeps it.
 
@@ -534,6 +544,10 @@ Covers ordering from checkout (US3) with the real Menu, Checkout, cart rules and
 | [opens no confirmation when the order was not saved](../frontend/src/place-order.test.jsx#L187) | A failed save shows the error and never opens a confirmation. |
 | [acknowledges a saved order after Back to cart unmounts checkout](../frontend/src/place-order.test.jsx#L199) | An order that finishes saving after the student left the review still clears the cart and opens its confirmation. |
 | [keeps a newly edited cart when an earlier order finishes saving](../frontend/src/place-order.test.jsx#L210) | A cart changed while the order was saving is kept, not cleared. |
+| [sends a scheduled pickup time selected at checkout](../frontend/src/place-order.test.jsx#L109) | **US-35:** the chosen date and time are sent as `scheduledFor`. |
+| [locks the pickup time while the order is saving, so the cart still empties](../frontend/src/place-order.test.jsx#L130) | The pickup controls are disabled while Place order is saving, so the checkout key can't change and the cart empties once the order is saved. |
+| [does not place an order whose pickup time became too soon while checkout was open](../frontend/src/place-order.test.jsx#L146) | The pickup window follows the clock: a time that was 20 minutes away is refused 10 minutes later, and no order is sent. |
+| [shows the reason the server gives for refusing a pickup time](../frontend/src/place-order.test.jsx#L158) | A 422 about the pickup time shows the server's message, and the cart is kept. |
 
 ### Order status rules: [order-status.test.js](../frontend/src/order-status.test.js)
 
@@ -548,6 +562,8 @@ Covers [order-status.js](../frontend/src/order-status.js), the rules shared by t
 | [canCancel](../frontend/src/order-status.test.js#L74) | Only a Received order offers Cancel (US23). |
 | [isOrder](../frontend/src/order-status.test.js#L73) ×7 | A response shaped like the API's order is accepted; a missing body, bad id, unknown status, zero swipes or bad items are rejected. |
 | [formatPlacedAt](../frontend/src/order-status.test.js#L90) ×3 | "today at …" for today's orders, the date for older ones, nothing for an unreadable time. |
+| [formats a saved pickup time and accepts it in an order response](../frontend/src/order-status.test.js#L116) | **US-35:** a pickup time is formatted for display, and an order with `scheduledFor` is accepted. |
+| [rejects an unreadable pickup time](../frontend/src/order-status.test.js#L122) | An order with an unreadable `scheduledFor` is rejected. |
 
 ### Reading orders from the API: [order-api.test.js](../frontend/src/order-api.test.js)
 

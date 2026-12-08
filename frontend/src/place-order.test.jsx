@@ -120,6 +120,52 @@ describe('Placing an order', () => {
     expect(body.scheduledFor).toBe(new Date(local).toISOString());
   });
 
+  async function scheduleIn(user, minutes) {
+    await user.click(screen.getByRole('radio', { name: 'Schedule for later' }));
+    const future = new Date(Date.now() + minutes * 60 * 1000);
+    const local = new Date(future.getTime() - future.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    fireEvent.change(screen.getByLabelText('Date and time'), { target: { value: local } });
+  }
+
+  it('locks the pickup time while the order is saving, so the cart still empties', async () => {
+    let finish;
+    orderResponses.push(new Promise((resolve) => { finish = resolve; }));
+    const user = await openValidatedReview();
+    await scheduleIn(user, 60);
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    await screen.findByRole('button', { name: 'Placing order…' });
+    expect(screen.getByRole('radio', { name: 'As soon as possible' })).toBeDisabled();
+    expect(screen.getByLabelText('Date and time')).toBeDisabled();
+    await act(async () => finish(response(order, 201)));
+    await vi.waitFor(() => expect(onOrderPlaced).toHaveBeenCalledWith(order));
+    expect(savedCart().items).toEqual({});
+  });
+
+  it('does not place an order whose pickup time became too soon while checkout was open', async () => {
+    const user = await openValidatedReview();
+    await scheduleIn(user, 20);
+    const later = Date.now() + 10 * 60 * 1000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    expect(await screen.findByText('Choose a pickup time from 15 minutes to 7 days from now.')).toBeInTheDocument();
+    expect(orderCalls()).toEqual([]);
+  });
+
+  it('shows the reason the server gives for refusing a pickup time', async () => {
+    orderResponses.push(response({ detail: 'Choose a pickup time at least 10 minutes from now.' }, 422));
+    const user = await openValidatedReview();
+    await scheduleIn(user, 60);
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    expect(await screen.findByText('Choose a pickup time at least 10 minutes from now.')).toBeInTheDocument();
+    expect(savedCart().items).toEqual(meal.items);
+  });
+
   it('retries a failed attempt with the same checkout key and keeps the cart meanwhile', async () => {
     orderResponses.push(response({ detail: 'Could not save your order.' }, 503));
     const user = await openValidatedReview();

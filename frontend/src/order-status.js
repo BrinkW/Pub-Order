@@ -57,6 +57,14 @@ export function isOpenOrder(order) {
   return Boolean(order) && order.status !== 'Collected' && order.status !== CANCELLED;
 }
 
+// US-35: a Received order whose pickup is more than 30 minutes away. The kitchen shouldn't
+// start it yet. The server uses the same 30 minutes for the order limit and the queue.
+export function isLaterPickup(order, now = Date.now()) {
+  if (!order || order.status !== 'Received' || !order.scheduledFor) return false;
+  const pickup = Date.parse(order.scheduledFor);
+  return !Number.isNaN(pickup) && pickup > now + 30 * 60 * 1000;
+}
+
 // Students can cancel only until the kitchen starts the order. The server enforces this too.
 export function canCancel(order) {
   return order?.status === 'Received';

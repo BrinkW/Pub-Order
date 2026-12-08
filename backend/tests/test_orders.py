@@ -198,7 +198,50 @@ def test_a_pickup_time_must_be_soon_but_in_the_future(
     response = client.post("/orders", json=meal(scheduledFor=scheduled.isoformat()), headers=HEADERS)
 
     assert response.status_code == 422
+    assert "pickup" in response.json()["detail"].lower()
     assert database.rpc_calls == []
+
+
+def test_a_pickup_time_needs_a_timezone(client, menu_database, database, signed_in):
+    scheduled = (datetime.now(timezone.utc) + timedelta(hours=1)).replace(tzinfo=None)
+
+    response = client.post("/orders", json=meal(scheduledFor=scheduled.isoformat()), headers=HEADERS)
+
+    assert response.status_code == 422
+    assert database.rpc_calls == []
+
+
+def test_a_retry_returns_its_saved_order_after_the_pickup_time_became_too_soon(
+    client, menu_database, database, signed_in,
+):
+    # The first request saved the order, but its answer was lost. The retry arrives when the
+    # pickup time is only 5 minutes away, which a new order could not use.
+    scheduled = datetime.now(timezone.utc) + timedelta(minutes=5)
+    database.rows[0]["idempotency_key"] = KEY
+    database.rows[0]["scheduled_for"] = scheduled.isoformat()
+
+    retry = client.post("/orders", json=meal(scheduledFor=scheduled.isoformat()), headers=HEADERS)
+
+    assert retry.status_code == 201
+    assert retry.json()["id"] == ORDER_ID
+    assert database.rpc_calls == []
+
+
+@pytest.mark.parametrize(("details", "message"), [
+    ("pickup_too_soon", "Choose a pickup time at least 10 minutes from now."),
+    ("pickup_too_far", "Pickup can be scheduled up to 7 days ahead."),
+])
+def test_a_pickup_time_the_database_rejects_gets_a_pickup_message(
+    client, menu_database, database, signed_in, details, message,
+):
+    # The API's check passed, but the time was too soon by the time the database saw it.
+    scheduled = datetime.now(timezone.utc) + timedelta(minutes=11)
+    database.rpc_error = APIError({"message": "place_scheduled_order: private", "code": "PT422", "details": details})
+
+    response = client.post("/orders", json=meal(scheduledFor=scheduled.isoformat()), headers=HEADERS)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == message
 
 
 def test_a_sauce_is_saved_only_for_the_item_that_offers_it():

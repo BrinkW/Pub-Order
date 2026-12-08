@@ -2,6 +2,15 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { checkoutErrors, getCartSummary } from './cart.js';
 import { placeOrder, reviewCart } from './menu-api.js';
 
+const MINUTE = 60 * 1000;
+// The server takes pickup 10 minutes to 7 days ahead. Asking for 15 leaves time to place the order.
+const pickupWindow = (now) => ({
+  earliest: new Date(Math.ceil((now + 15 * MINUTE) / MINUTE) * MINUTE),
+  latest: new Date(Math.floor((now + 7 * 24 * 60 * MINUTE) / MINUTE) * MINUTE),
+});
+const pickupProblem = (scheduled, { earliest, latest }) => (!scheduled || scheduled < earliest || scheduled > latest)
+  ? 'Choose a pickup time from 15 minutes to 7 days from now.' : '';
+
 const localInput = (date) => {
   const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return shifted.toISOString().slice(0, 16);
@@ -15,18 +24,21 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
   const [placing, setPlacing] = useState(false);
   const [closedProblem, setClosedProblem] = useState('');
   const [scheduleMode, setScheduleMode] = useState(cart.scheduledFor ? 'later' : 'asap');
-  const [openedAt] = useState(() => new Date());
+  // The window moves with the clock, so a time that was fine when checkout opened can become too soon.
+  const [now, setNow] = useState(() => Date.now());
   const activeRequest = useRef(0);
   const heading = useRef(null);
   const problemTitle = useId();
   useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30 * 1000);
+    return () => clearInterval(timer);
+  }, []);
   const summary = getCartSummary(cart, catalog);
   const errors = checkoutErrors(cart, catalog);
-  const earliest = new Date(Math.ceil((openedAt.getTime() + 15 * 60 * 1000) / 60000) * 60000);
-  const latest = new Date(Math.floor((openedAt.getTime() + 7 * 24 * 60 * 60 * 1000) / 60000) * 60000);
+  const { earliest, latest } = pickupWindow(now);
   const scheduled = cart.scheduledFor ? new Date(cart.scheduledFor) : null;
-  const scheduleError = scheduleMode === 'later' && (!scheduled || scheduled < earliest || scheduled > latest)
-    ? 'Choose a pickup time from 15 minutes to 7 days from now.' : '';
+  const scheduleError = scheduleMode === 'later' ? pickupProblem(scheduled, { earliest, latest }) : '';
   // Adding a checkout key doesn't change the meal, so it must not reset the review.
   const meal = JSON.stringify([cart.swipes, cart.items, cart.reviewedTypes, cart.customizations]);
 
@@ -58,6 +70,12 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
 
   async function submit() {
     if (placing || checking || errors.length || signInRequired || (result && !result.canSubmit)) return;
+    if (scheduleMode === 'later') {
+      // Check against the clock now, not the last timer tick.
+      const current = Date.now();
+      setNow(current);
+      if (pickupProblem(scheduled, pickupWindow(current))) return;
+    }
     let review = result?.canSubmit ? result : null;
     if (!review) {
       const request = ++activeRequest.current;
@@ -122,7 +140,8 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
       {summary.items.map((item) => <li key={item.id}><strong>{item.name}{item.quantity > 1 ? ` × ${item.quantity}` : ''}</strong><span>{partName[item.swipeType] || item.swipeType}{item.customization ? ` · ${item.customization}` : ''}</span></li>)}
     </ul>
     <div className="menu-subtotal"><span>Total</span><strong>{cart.swipes} meal {cart.swipes === 1 ? 'swipe' : 'swipes'}</strong></div>
-    <fieldset className="checkout-schedule">
+    {/* Changing the time gives the cart a new checkout key, so it is locked while an order is saving. */}
+    <fieldset className="checkout-schedule" disabled={placing}>
       <legend>Pickup time</legend>
       <label><input type="radio" name="pickup-time" checked={scheduleMode === 'asap'} onChange={() => { setScheduleMode('asap'); onSchedule?.(null); }} /> As soon as possible</label>
       <label><input type="radio" name="pickup-time" checked={scheduleMode === 'later'} onChange={() => setScheduleMode('later')} /> Schedule for later</label>
