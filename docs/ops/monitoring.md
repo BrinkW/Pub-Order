@@ -63,7 +63,7 @@ To demonstrate a *failing* smoke test as well, break staging on purpose before a
 
 ## Monitoring
 
-The **Monitor** workflow checks production's `/api/health` every hour, at about minute 23 (GitHub may start scheduled runs a few minutes late).
+The **Monitor** workflow checks production's `/api/health` every hour, at about minute 23 (GitHub may start scheduled runs a few minutes late). Once health passes, it also checks the crowd meter, `/api/crowd`, which must answer the way the page expects: one of the four crowd levels and an `updatedAt` that is a timestamp or `null`. The staging smoke tests cover the critical path (health, sign-in, ordering) and block a release; the Monitor also covers a feature they don't. A broken feature can leave `/api/health` green, so Render's own health check would keep serving it.
 
 - **Three tries, 30 seconds apart.** A free Render instance that is asleep can take about a minute to answer, so one failure is not an outage.
 - **When production is down:**
@@ -88,7 +88,7 @@ This makes a real alert on **staging**, so production is never touched. It takes
 2. Open `<staging URL>/api/health`. It now returns 503 with `"database": "unreachable"`.
 3. **Actions → Monitor → Run workflow → target: staging.** After three tries (about a minute):
    - the run fails;
-   - an issue *Alert: staging is down (/api/health failing)* is opened;
+   - an issue *Alert: staging is down* is opened;
    - GitHub emails the person who started the run.
 
    Screenshot the failed run's summary and the issue (Figure A5).
