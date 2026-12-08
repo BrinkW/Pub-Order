@@ -160,7 +160,7 @@ npm run test:e2e    # starts the dev server itself (and the backend when a test 
 - **e2e:** browser tests against the real stack after both pass.
 - **image:** on every pull request, builds the Docker image (a broken Dockerfile fails the check) and smoke-tests the container. On a push to `main` it pushes the image to GitHub Container Registry as `ghcr.io/brinkw/pub-order:<commit SHA>`.
 - **deploy-staging** and **staging-smoke** run on pushes to `main` after the backend, frontend, end-to-end, security, and image jobs pass. CI migrates and seeds staging, deploys the commit's image, then verifies health, student sign-in, and placing, reading back, and cancelling an order. Runs are queued so a later deploy can't interrupt a smoke test.
-- **Monitor** ([monitor.yml](.github/workflows/monitor.yml)) checks production health hourly. It opens or updates an alert issue when production is down and closes it after recovery. See the [monitoring guide](docs/ops/monitoring.md).
+- **Monitor** ([monitor.yml](.github/workflows/monitor.yml)) checks production health and the crowd meter hourly. It opens or updates an alert issue when production is down and closes it after recovery. See the [monitoring guide](docs/ops/monitoring.md).
 - **deliver** packages a runnable ZIP as a GitHub Actions artifact. [Production releases](#deploy) use the container image that passed staging smoke tests.
 
 Packaged builds read the Supabase URL and public anon/publishable key from the root `.env` at server startup and expose those public values through `/config.js`. No GitHub build secrets or frontend rebuild are needed. Never use a service-role key as `SUPABASE_KEY`. Apply the included `migrations/` SQL files in filename order to the configured project before use.

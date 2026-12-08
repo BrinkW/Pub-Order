@@ -1,6 +1,7 @@
 name: Monitor
 
-# Production monitoring (EN-13). Every hour, check production's /api/health
+# Production monitoring (EN-13). Every hour, check production's /api/health and, once that passes,
+# the crowd meter at /api/crowd
 # (.github/scripts/monitor_health.py: three tries, so a cold start isn't an outage).
 #   Down:      open an issue labelled alert:<target> (or comment on the open one), and fail the
 #              run, so GitHub also emails whoever last changed this schedule.
@@ -41,7 +42,7 @@ jobs:
       SITE_URL: ${{ (inputs.target || 'production') == 'staging' && (vars.MONITOR_STAGING_URL || 'https://pub-order-staging.onrender.com') || (vars.MONITOR_PROD_URL || 'https://pub-order-prod.onrender.com') }}
     steps:
       - uses: actions/checkout@v7
-      - name: Check /api/health
+      - name: Check /api/health and /api/crowd
         id: check
         run: python3 .github/scripts/monitor_health.py "$SITE_URL" "$TARGET"
       # !cancelled(): even if the check step itself failed, an outage must still open an issue
@@ -61,7 +62,7 @@ jobs:
           open_issue="$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')"
           if [ "$HEALTHY" = "true" ]; then
             if [ -n "$open_issue" ]; then
-              gh issue comment "$open_issue" --body "Recovered at $now: \`$SITE_URL/api/health\` is healthy again ($DETAIL). [Monitor run]($RUN_URL)"
+              gh issue comment "$open_issue" --body "Recovered at $now: \`$SITE_URL\` is healthy again ($DETAIL). [Monitor run]($RUN_URL)"
               gh issue close "$open_issue" --reason completed
               echo "Closed alert issue #$open_issue"
             fi
@@ -69,7 +70,7 @@ jobs:
           fi
           details="$(printf '%s\n' \
             "- **When:** $now" \
-            "- **Check:** \`$SITE_URL/api/health\`" \
+            "- **Check:** \`$SITE_URL/api/health\`, then \`$SITE_URL/api/crowd\`" \
             "- **Result:** $DETAIL" \
             "- **Request ID:** \`$REQUEST_ID\` (search the Render logs for it to find the matching log lines)" \
             "- **Run:** $RUN_URL")"
@@ -78,7 +79,7 @@ jobs:
           $details"
             echo "Updated alert issue #$open_issue"
           else
-            gh issue create --label "$label" --title "Alert: $TARGET is down (/api/health failing)" --body "The Monitor workflow found $TARGET unhealthy after three tries.
+            gh issue create --label "$label" --title "Alert: $TARGET is down" --body "The Monitor workflow found $TARGET unhealthy after three tries.
 
           $details
 
