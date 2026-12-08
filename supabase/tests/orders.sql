@@ -133,6 +133,43 @@ begin
 end $$;
 reset role;
 
+-- US-34: guests can read only the aggregate queue snapshot. Its count matches the active
+-- Received/Preparing rows, and the first estimate is five minutes per active order.
+select set_config(
+  'pub_order.test_queue_count',
+  (select count(*)::text from public.orders where status in ('Received', 'Preparing')),
+  true
+);
+set local role anon;
+do $$
+declare
+  v_snapshot record;
+  v_expected bigint := current_setting('pub_order.test_queue_count')::bigint;
+begin
+  select * into v_snapshot from public.queue_snapshot();
+  if v_snapshot.orders_in_queue <> v_expected then
+    raise exception 'US-34: queue count was %, expected %', v_snapshot.orders_in_queue, v_expected;
+  end if;
+  if v_snapshot.estimated_wait_minutes <> v_expected * 5 then
+    raise exception 'US-34: wait estimate did not use five minutes per active order';
+  end if;
+end $$;
+reset role;
+
+-- The public polling query uses a partial index over only the active statuses.
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_indexes
+    where schemaname = 'public'
+      and tablename = 'orders'
+      and indexname = 'orders_active_status_idx'
+  ) then
+    raise exception 'US-34: active queue status index is missing';
+  end if;
+end $$;
+
 -- The repeated submission stored exactly one order.
 do $$
 begin
