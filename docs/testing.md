@@ -3,7 +3,7 @@
 This page lists every automated test in the project: where it is and what it checks. For how to run the tests, see [Running tests](../README.md#running-tests) in the README.
 
 **Totals:**
-- **Backend (pytest):** 231 tests: 193 unit, 38 integration
+- **Backend (pytest):** 239 tests: 201 unit, 38 integration
 - **Frontend (Vitest + React Testing Library):** 206 tests: 188 unit and component, 18 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
@@ -210,9 +210,10 @@ Runs [.github/scripts/monitor_health.py](../.github/scripts/monitor_health.py), 
 | [`test_a_healthy_site_checks_health_then_the_crowd_meter`](../backend/tests/test_monitor_health.py#L203) | A healthy site is checked at `/api/health`, then at the crowd meter `/api/crowd`, which the staging smoke tests don't cover. |
 | [`test_a_broken_crowd_meter_is_an_outage_even_when_health_is_green`](../backend/tests/test_monitor_health.py#L214) | A crowd meter answering 500 is an outage even though `/api/health` is green. The alert names the crowd meter, the running version and a `monitor-crowd-` request ID. |
 | [`test_the_crowd_meter_is_not_checked_while_health_fails`](../backend/tests/test_monitor_health.py#L228) | While `/api/health` is failing, the alert reports that and the crowd meter isn't called. |
-| [`test_a_crowd_answer_without_a_level_is_an_outage`](../backend/tests/test_monitor_health.py#L238) | A 200 from `/api/crowd` without a crowd level still counts as down. |
-| [`test_main_still_reports_if_the_check_itself_crashes`](../backend/tests/test_monitor_health.py#L247) | Even a bug in the check still writes `healthy=false` for the alert step. |
-| [`test_a_multi_line_detail_is_written_on_one_line`](../backend/tests/test_monitor_health.py#L261) | A detail with a line break can't add fake outputs (such as `healthy=true`) for the alert step. |
+| [`test_a_crowd_answer_the_frontend_would_reject_is_an_outage`](../backend/tests/test_monitor_health.py#L249) ×5 | A 200 from `/api/crowd` that the frontend would reject counts as down: no level, a `null` or unknown level, or a missing or non-string `updatedAt`. |
+| [`test_every_crowd_answer_the_frontend_accepts_passes`](../backend/tests/test_monitor_health.py#L268) ×4 | Each level the frontend accepts (`not_reported`, `low`, `moderate`, `busy`) passes, with `updatedAt` `null` or a timestamp string. |
+| [`test_main_still_reports_if_the_check_itself_crashes`](../backend/tests/test_monitor_health.py#L276) | Even a bug in the check still writes `healthy=false` for the alert step. |
+| [`test_a_multi_line_detail_is_written_on_one_line`](../backend/tests/test_monitor_health.py#L290) | A detail with a line break can't add fake outputs (such as `healthy=true`) for the alert step. |
 
 ### CORS: [test_cors.py](../backend/tests/test_cors.py)
 

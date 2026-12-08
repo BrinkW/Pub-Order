@@ -235,13 +235,42 @@ def test_the_crowd_meter_is_not_checked_while_health_fails(site_factory):
     assert "/api/crowd" not in site.paths
 
 
-def test_a_crowd_answer_without_a_level_is_an_outage(site_factory):
-    site = site_factory(OK, crowd=[(200, {"unexpected": True})])
+@pytest.mark.parametrize(
+    ("answer", "detail"),
+    [
+        ({"unexpected": True}, "no crowd level in the answer"),
+        ({"level": None, "updatedAt": None}, "unknown crowd level 'None'"),
+        ({"level": "closed", "updatedAt": None}, "unknown crowd level 'closed'"),
+        ({"level": "low"}, "invalid updatedAt 'missing'"),
+        ({"level": "low", "updatedAt": 1733500000}, "invalid updatedAt '1733500000'"),
+    ],
+    ids=["no-level", "null-level", "unknown-level", "no-updated-at", "numeric-updated-at"],
+)
+def test_a_crowd_answer_the_frontend_would_reject_is_an_outage(site_factory, answer, detail):
+    site = site_factory(OK, crowd=[(200, answer)])
 
     result, _ = monitor.check_site(site.root, sleep=no_sleep)
 
     assert not result.healthy
-    assert "no crowd level in the answer" in result.detail
+    assert detail in result.detail
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"level": "not_reported", "updatedAt": None},
+        {"level": "low", "updatedAt": "2026-12-07T12:00:00+00:00"},
+        {"level": "moderate", "updatedAt": "2026-12-07T12:00:00+00:00"},
+        {"level": "busy", "updatedAt": "2026-12-07T12:00:00+00:00"},
+    ],
+    ids=["not-reported", "low", "moderate", "busy"],
+)
+def test_every_crowd_answer_the_frontend_accepts_passes(site_factory, answer):
+    site = site_factory(OK, crowd=[(200, answer)])
+
+    result, _ = monitor.check_site(site.root, sleep=no_sleep)
+
+    assert result.healthy
 
 
 def test_main_still_reports_if_the_check_itself_crashes(monkeypatch, tmp_path):

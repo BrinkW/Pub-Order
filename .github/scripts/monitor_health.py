@@ -46,10 +46,20 @@ def judge_health(status: int, body: dict) -> tuple[bool, str]:
     return healthy, f"HTTP {status}, status {body.get('status')}, database {body.get('database')}"
 
 
+# The answers the frontend accepts (validCrowd in frontend/src/crowd-api.js); anything else
+# makes the crowd meter show an error to students, so it counts as down here too.
+CROWD_LEVELS = ("not_reported", "low", "moderate", "busy")
+
+
 def judge_crowd(status: int, body: dict) -> tuple[bool, str]:
-    if status == 200 and "level" in body:
-        return True, f"HTTP {status}, crowd level {body.get('level')}"
-    return False, f"HTTP {status}, {str(body.get('detail', 'no crowd level in the answer'))[:120]}"
+    if status != 200 or "level" not in body:
+        return False, f"HTTP {status}, {str(body.get('detail', 'no crowd level in the answer'))[:120]}"
+    level = body["level"]
+    if level not in CROWD_LEVELS:
+        return False, f"HTTP {status}, unknown crowd level {str(level)[:40]!r}"
+    if "updatedAt" not in body or not (body["updatedAt"] is None or isinstance(body["updatedAt"], str)):
+        return False, f"HTTP {status}, invalid updatedAt {str(body.get('updatedAt', 'missing'))[:40]!r}"
+    return True, f"HTTP {status}, crowd level {level}"
 
 
 def check_once(url: str, request_id: str, timeout: float, judge: Judge = judge_health) -> Result:
