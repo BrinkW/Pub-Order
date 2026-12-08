@@ -35,7 +35,16 @@ Menu markers were verified against Vanderbilt NetNutrition for The Pub at Overcu
 
    ![Kitchen dashboard with crowd-level controls and open orders](docs/screenshots/kitchen-dashboard.png)
 
-The course submission includes sign-in details for the production student and kitchen demo accounts.
+### Test accounts for graders
+
+Sign in at the [production site](https://pub-order-prod.onrender.com) with either account. Both are demo accounts; production holds no real data.
+
+| Role | Email | Password |
+|---|---|---|
+| Student | `pub-grader-student@vanderbilt.edu` | `pubgraderdemo` |
+| Kitchen | `pub-grader-kitchen@vanderbilt.edu` | `pubgraderdemo` |
+
+The production site may take about a minute to answer after sitting idle (free hosting tier).
 
 ## Tech Stack
 

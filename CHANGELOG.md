@@ -2,8 +2,6 @@
 
 User-visible changes for Pub-Order are recorded here.
 
-<!-- December 8 is the planned release date. Before tagging, verify the date and check that the release commit includes PRs #46, #50, #51, #52, and #53. -->
-
 ## [1.0.0] - 2026-12-08
 
 ### First Production Release
@@ -26,14 +24,19 @@ Pub-Order lets Vanderbilt students order from The Pub at Overcup Oak and track t
 
 - Run the app and its local database with Docker Compose. Hosted staging and production use separate databases.
 - Deploy to staging automatically and check health, sign-in, and order placement. Promote the same tested image to production after approval, with rollback to a previously released image available from GitHub Actions.
-- Check the deployed version, commit, and database reachability from the health endpoint. Structured logs include request IDs, and an hourly production check opens a GitHub issue when the site is unavailable.
+- Check the deployed version, commit, and database reachability from the health endpoint. Structured logs include request IDs, and an hourly production check opens a GitHub issue when the site or its crowd meter stops working.
 - Use the [README user guide](https://github.com/BrinkW/Pub-Order#user-guide) and the [operations runbook](https://github.com/BrinkW/Pub-Order/blob/main/docs/ops/RUNBOOK.md) to get started and recover a deployment.
 
-#### Grader access
+#### Test accounts for graders
 
-The course submission contains sign-in instructions for the production student and kitchen demo accounts.
+Sign in at https://pub-order-prod.onrender.com. These are demo accounts on production, which holds no real data.
 
-#### Known limitations
+| Role | Email | Password |
+|---|---|---|
+| Student | `pub-grader-student@vanderbilt.edu` | `pubgraderdemo` |
+| Kitchen | `pub-grader-kitchen@vanderbilt.edu` | `pubgraderdemo` |
+
+#### Known issues
 
 - Local Docker Compose uses polling for order status updates.
 - Hosted services on Render's free tier can take time to respond after sitting idle.
