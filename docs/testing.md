@@ -4,7 +4,7 @@ This page lists every automated test in the project: where it is and what it che
 
 **Totals:**
 - **Backend (pytest):** 247 tests: 208 unit, 39 integration
-- **Frontend (Vitest + React Testing Library):** 318 tests: 294 unit and component, 24 integration
+- **Frontend (Vitest + React Testing Library):** 319 tests: 295 unit and component, 24 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
 
