@@ -1,0 +1,95 @@
+name: Monitor
+
+# Production monitoring (EN-13). Every hour, check production's /api/health and, once that passes,
+# the crowd meter at /api/crowd
+# (.github/scripts/monitor_health.py: three tries, so a cold start isn't an outage).
+#   Down:      open an issue labelled alert:<target> (or comment on the open one), and fail the
+#              run, so GitHub also emails whoever last changed this schedule.
+#   Recovered: comment with the recovery time and close the open alert issue.
+# Run it by hand (Actions -> Monitor -> Run workflow) to check either environment now; that is
+# also how to capture an alert for the report (see docs/ops/monitoring.md).
+#
+# The hourly check also keeps the production Supabase project from pausing after a week idle.
+# URLs: the repository variables MONITOR_PROD_URL and MONITOR_STAGING_URL, or the README's URLs.
+# (The job can't read PROD_URL: that variable belongs to the production environment, and using
+# that environment would make every check wait for a reviewer's approval.)
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which environment to check
+        type: choice
+        options: [production, staging]
+        default: production
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor-${{ inputs.target || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  health:
+    name: health
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TARGET: ${{ inputs.target || 'production' }}
+      SITE_URL: ${{ (inputs.target || 'production') == 'staging' && (vars.MONITOR_STAGING_URL || 'https://pub-order-staging.onrender.com') || (vars.MONITOR_PROD_URL || 'https://pub-order-prod.onrender.com') }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check /api/health and /api/crowd
+        id: check
+        run: python3 .github/scripts/monitor_health.py "$SITE_URL" "$TARGET"
+      # !cancelled(): even if the check step itself failed, an outage must still open an issue
+      # (a run someone cancels is not an outage).
+      - name: Open, update or close the alert issue
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEALTHY: ${{ steps.check.outputs.healthy }}
+          DETAIL: ${{ steps.check.outputs.detail || 'the health check step failed before reporting a result; see the run log' }}
+          REQUEST_ID: ${{ steps.check.outputs.request_id || 'none' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          label="alert:$TARGET"
+          now="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          gh label create "$label" --color B60205 --description "Opened by the Monitor workflow when $TARGET is down" --force
+          open_issue="$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ "$HEALTHY" = "true" ]; then
+            if [ -n "$open_issue" ]; then
+              gh issue comment "$open_issue" --body "Recovered at $now: \`$SITE_URL\` is healthy again ($DETAIL). [Monitor run]($RUN_URL)"
+              gh issue close "$open_issue" --reason completed
+              echo "Closed alert issue #$open_issue"
+            fi
+            exit 0
+          fi
+          details="$(printf '%s\n' \
+            "- **When:** $now" \
+            "- **Check:** \`$SITE_URL/api/health\`, then \`$SITE_URL/api/crowd\`" \
+            "- **Result:** $DETAIL" \
+            "- **Request ID:** \`$REQUEST_ID\` (search the Render logs for it to find the matching log lines)" \
+            "- **Run:** $RUN_URL")"
+          if [ -n "$open_issue" ]; then
+            gh issue comment "$open_issue" --body "Still down.
+          $details"
+            echo "Updated alert issue #$open_issue"
+          else
+            gh issue create --label "$label" --title "Alert: $TARGET is down" --body "The Monitor workflow found $TARGET unhealthy after three tries.
+
+          $details
+
+          **What to do:** follow the incident steps in docs/ops/monitoring.md. This issue closes itself when a later check passes."
+          fi
+      - name: Fail the run when the site is down
+        if: ${{ !cancelled() && steps.check.outputs.healthy != 'true' }}
+        env:
+          DETAIL: ${{ steps.check.outputs.detail }}
+          REQUEST_ID: ${{ steps.check.outputs.request_id }}
+        run: |
+          echo "::error title=$TARGET is down::$DETAIL (request $REQUEST_ID)"
+          exit 1

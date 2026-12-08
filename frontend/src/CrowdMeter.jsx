@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CROWD_LEVELS, loadCrowd, setCrowdLevel } from './crowd-api.js';
+import { loadQueue } from './queue-api.js';
 import './crowd.css';
 
 const LABELS = { not_reported: 'Not reported', low: 'Low', moderate: 'Moderate', busy: 'Busy' };
@@ -30,13 +31,58 @@ export function CrowdMeter() {
     return () => { controller.abort(); clearInterval(timer); };
   }, []);
 
-  return <section className={`crowd-meter crowd-meter-${crowd.level}`} aria-labelledby="crowd-meter-title">
+  return <div className="menu-live-status">
+    <section className={`crowd-meter crowd-meter-${crowd.level}`} aria-labelledby="crowd-meter-title">
+      <div>
+        <p className="crowd-meter-kicker">Crowd meter</p>
+        <h2 id="crowd-meter-title">{LABELS[crowd.level]}</h2>
+        <p>{error || timeLabel(crowd.updatedAt)}</p>
+      </div>
+      <span className="crowd-meter-dots" aria-hidden="true"><i /><i /><i /></span>
+    </section>
+    <QueueEstimate />
+  </div>;
+}
+
+export function QueueEstimate() {
+  const [queue, setQueue] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function refresh() {
+      try {
+        setQueue(await loadQueue(controller.signal));
+        setError('');
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure.message);
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, 10000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, []);
+
+  const orders = queue?.ordersInQueue;
+  const minutes = queue?.estimatedWaitMinutes;
+  let heading = 'Checking the line…';
+  let detail = 'Getting the latest kitchen estimate.';
+  if (queue) {
+    heading = orders === 0 ? 'No orders in line' : `${orders} ${orders === 1 ? 'order' : 'orders'} in line`;
+    detail = orders === 0 ? 'Estimated wait: no wait right now' : `Estimated wait: about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  }
+  if (error && !queue) {
+    heading = 'Estimate unavailable';
+    detail = 'Check back in a moment.';
+  }
+
+  return <section className="queue-estimate" aria-labelledby="queue-estimate-title">
     <div>
-      <p className="crowd-meter-kicker">Crowd meter</p>
-      <h2 id="crowd-meter-title">{LABELS[crowd.level]}</h2>
-      <p>{error || timeLabel(crowd.updatedAt)}</p>
+      <p className="crowd-meter-kicker">Kitchen queue</p>
+      <h2 id="queue-estimate-title">{heading}</h2>
+      <p>{error && queue ? 'Last estimate shown · refresh delayed' : detail}</p>
     </div>
-    <span className="crowd-meter-dots" aria-hidden="true"><i /><i /><i /></span>
+    <span className="queue-estimate-clock" aria-hidden="true">≈</span>
   </section>;
 }
 

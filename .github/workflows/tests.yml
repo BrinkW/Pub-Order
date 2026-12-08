@@ -254,8 +254,12 @@ jobs:
       - name: Wait for staging to report this commit
         run: .github/scripts/wait-for-health.sh "${{ vars.STAGING_URL }}" "$GITHUB_SHA"
 
-  # Post-deploy smoke tests against the staging URL. Production promotion (release.yml)
-  # refuses any commit whose staging-smoke job did not pass.
+  # Post-deploy smoke tests against the staging URL (EN-10). Production promotion (release.yml)
+  # refuses any commit whose staging-smoke job did not pass, so this job's name must not change.
+  # staging_smoke.py checks, in order: health (this commit and version, database reachable),
+  # the page and /config.js, login (the seeded smoke student signs in; /api/me works with the
+  # session and refuses a guest), and an order (placed, read back, found in history, cancelled).
+  # Results go to the job summary; every request carries an X-Request-ID starting smoke-<run id>.
   staging-smoke:
     name: staging-smoke
     needs: [deploy-staging]
@@ -265,12 +269,12 @@ jobs:
       url: ${{ vars.STAGING_URL }}
     steps:
       - uses: actions/checkout@v7
-      - name: Health endpoint reports this commit and a reachable database
-        run: |
-          health="$(curl -fsS "${{ vars.STAGING_URL }}/api/health")"
-          echo "$health"
-          test "$(echo "$health" | jq -r .commit)" = "$GITHUB_SHA"
-          test "$(echo "$health" | jq -r .database)" = "reachable"
+      - name: Smoke tests (health, login, order)
+        env:
+          STAGING_URL: ${{ vars.STAGING_URL }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: python3 .github/scripts/staging_smoke.py "$STAGING_URL" "$GITHUB_SHA" "$(tr -d '[:space:]' < VERSION)"
 
   # Continuous delivery: every push to main (and the sprint3 tag) publishes a versioned,
   # runnable build. It only runs after every test job and the security stage have passed.

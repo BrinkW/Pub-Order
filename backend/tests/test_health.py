@@ -79,3 +79,21 @@ def test_missing_supabase_settings_skip_the_database_call(client, monkeypatch):
     assert response.status_code == 503
     assert response.json() == {"status": "degraded", "version": "dev", "commit": "dev", "database": "unreachable"}
     assert calls == []
+
+
+def test_head_works_for_uptime_checkers(client, supabase_env, monkeypatch):
+    monkeypatch.setattr(health.httpx, "get", fake_get())
+
+    response = client.head("/health")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_a_supabase_error_status_counts_as_unreachable(client, supabase_env, monkeypatch, caplog):
+    monkeypatch.setattr(health.httpx, "get", fake_get(status=401))
+
+    response = client.get("/health")
+
+    assert response.status_code == 503
+    assert "Supabase answered HTTP 401" in [getattr(r, "reason", "") for r in caplog.records]
