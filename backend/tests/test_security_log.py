@@ -62,6 +62,18 @@ def test_a_student_calling_a_kitchen_route_is_logged(client, caplog, monkeypatch
     assert SECRET_TOKEN not in caplog.text
 
 
+def test_the_client_ip_address_is_never_logged(client, caplog):
+    caplog.set_level(logging.DEBUG, logger="pub_order")
+
+    client.get("/orders", headers={"X-Forwarded-For": "203.0.113.7"})
+
+    [record] = security_records(caplog)
+    assert "client" not in record.getMessage()
+    assert not hasattr(record, "client")
+    assert "testclient" not in caplog.text  # TestClient's own client address
+    assert "203.0.113.7" not in caplog.text
+
+
 def test_allowed_requests_are_not_logged(client, caplog):
     caplog.set_level(logging.WARNING, logger="pub_order.security")
 

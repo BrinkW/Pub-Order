@@ -19,6 +19,7 @@ from supabase import create_client
 # Shared helpers and settings from the US3 order integration tests.
 from test_orders_database import IS_LOCAL, SERVICE_KEY, SETTINGS, TEST_EMAIL, TEST_PASSWORD, place, sign_in
 
+from app import queue
 from app.orders import user_client
 
 pytestmark = [
@@ -65,6 +66,26 @@ def headers(token):
 
 def stored_status(admin, order_id):
     return admin.table("orders").select("status").eq("id", order_id).execute().data[0]["status"]
+
+
+def active_queue_size(admin):
+    rows = admin.table("orders").select("id").in_("status", ["Received", "Preparing"]).execute().data
+    return len(rows)
+
+
+def test_public_queue_estimate_counts_only_orders_still_waiting(client, admin, order):
+    """US-34: the public result is aggregate-only and stops counting an order once it is Ready."""
+    waiting = active_queue_size(admin)
+
+    response = client.get("/queue")
+
+    assert response.status_code == 200
+    assert response.json() == {"ordersInQueue": waiting, "estimatedWaitMinutes": waiting * 5}
+
+    admin.table("orders").update({"status": "Ready"}).eq("id", order["id"]).execute()
+    queue._clear_queue_cache()  # Simulate the five-second TTL ending before reading the update.
+    ready = client.get("/queue")
+    assert ready.json() == {"ordersInQueue": waiting - 1, "estimatedWaitMinutes": (waiting - 1) * 5}
 
 
 def test_confirmation_reads_back_the_saved_order(client, student, order):

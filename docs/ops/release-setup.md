@@ -69,11 +69,14 @@ Secret names never start with `SUPABASE_`, because Vite sends every `SUPABASE_*`
 ### 5. Tag protection (Settings → Rules → Rulesets → New tag ruleset)
 Target tags matching `v*`. Restrict creations, updates and deletions, with only repository admins able to bypass. Together with the "commit is on main" check in `release.yml`, this means only a commit already on `main` can be released.
 
+### 6. Monitoring
+The Monitor workflow needs no secrets. If a Render URL differs from the one in the README, set the repository variables `MONITOR_PROD_URL` and `MONITOR_STAGING_URL`. Everyone on the team should watch the repository's issues, where alerts appear. See [monitoring.md](monitoring.md#one-time-setup).
+
 ## Deploy to staging
 This happens automatically when a pull request merges into `main`. Watch it under **Actions → Tests → the merge commit**:
 1. `image` pushes `:<sha>`.
 2. `deploy-staging` migrates, seeds and deploys, then waits for `/api/health` to show the SHA.
-3. `staging-smoke` runs.
+3. `staging-smoke` checks health, login and an order against staging ([monitoring.md](monitoring.md#staging-smoke-tests)); the results table is on the run's Summary page.
 
 It takes about 8–15 minutes in total; a cold Render start is most of it.
 
