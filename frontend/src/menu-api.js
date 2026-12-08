@@ -59,6 +59,7 @@ export async function placeOrder(cart, catalog) {
   if (!token) return { signInRequired: true };
   const response = await postJson('/api/orders', token, {
     swipes: cart.swipes, idempotencyKey: cart.checkoutKey, items: cartItems(cart, catalog),
+    ...(cart.scheduledFor ? { scheduledFor: cart.scheduledFor } : {}),
   });
   if (response.status === 401) return { signInRequired: true };
   if (response.status === 409) {
@@ -69,6 +70,11 @@ export async function placeOrder(cart, catalog) {
     // SEC-03: too many orders in progress or placed recently. The server says which.
     const body = await response.json().catch(() => ({}));
     throw new Error(typeof body.detail === 'string' ? body.detail : 'You have too many orders right now. Please try again later.');
+  }
+  if (response.status === 422 && cart.scheduledFor) {
+    // US-35: the server names a pickup time it can't accept, e.g. one that is now too soon.
+    const body = await response.json().catch(() => ({}));
+    if (typeof body.detail === 'string') throw new Error(body.detail);
   }
   if (!response.ok) throw new Error('Could not place your order. Your cart is still here; please try again.');
   return { order: await response.json() };

@@ -1,7 +1,7 @@
 // US3: placing an order from checkout. Supabase and fetch are faked; Menu, Checkout, the cart
 // rules and browser storage are real. After a save, Menu hands the order to App, which opens
 // the US4 confirmation page (covered in order-tracking.integration.test.jsx).
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CART_STORAGE_KEY } from './cart.js';
@@ -41,7 +41,8 @@ beforeEach(() => {
   reviewResponses = [];
   onOrderPlaced = vi.fn();
   vi.stubGlobal('fetch', vi.fn(async (url) => {
-    if (url === '/api/menu') return response(catalog);
+    // Like a real fetch, every menu load gives a new array, so a refresh reaches checkout.
+    if (url === '/api/menu') return response(catalog.map((item) => ({ ...item })));
     if (url === '/api/checkout/review') return reviewResponses.shift() ?? response(validReview());
     if (url === '/api/orders') return orderResponses.shift() ?? response(order, 201);
     throw new Error(`Unexpected request to ${url}`);
@@ -104,6 +105,110 @@ describe('Placing an order', () => {
     expect(savedCart().items).toEqual({});
     expect(savedCart()).not.toHaveProperty('checkoutKey');
     expect(screen.getByRole('heading', { name: 'Your meal (0)' })).toBeInTheDocument();
+  });
+
+  it('sends a scheduled pickup time selected at checkout', async () => {
+    const user = await openValidatedReview();
+    await user.click(screen.getByRole('radio', { name: 'Schedule for later' }));
+    const future = new Date(Date.now() + 60 * 60 * 1000);
+    const local = new Date(future.getTime() - future.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    fireEvent.change(screen.getByLabelText('Date and time'), { target: { value: local } });
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    await vi.waitFor(() => expect(onOrderPlaced).toHaveBeenCalledWith(order));
+    const body = JSON.parse(orderCalls()[0][1].body);
+    expect(body.scheduledFor).toBe(new Date(local).toISOString());
+  });
+
+  async function scheduleIn(user, minutes) {
+    await user.click(screen.getByRole('radio', { name: 'Schedule for later' }));
+    const future = new Date(Date.now() + minutes * 60 * 1000);
+    const local = new Date(future.getTime() - future.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    fireEvent.change(screen.getByLabelText('Date and time'), { target: { value: local } });
+  }
+
+  it('locks the pickup time while the order is saving, so the cart still empties', async () => {
+    let finish;
+    orderResponses.push(new Promise((resolve) => { finish = resolve; }));
+    const user = await openValidatedReview();
+    await scheduleIn(user, 60);
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    await screen.findByRole('button', { name: 'Placing order…' });
+    expect(screen.getByRole('radio', { name: 'As soon as possible' })).toBeDisabled();
+    expect(screen.getByLabelText('Date and time')).toBeDisabled();
+    await act(async () => finish(response(order, 201)));
+    await vi.waitFor(() => expect(onOrderPlaced).toHaveBeenCalledWith(order));
+    expect(savedCart().items).toEqual({});
+  });
+
+  it('keeps the pickup time locked when the menu refreshes while the order is saving', async () => {
+    let finish;
+    orderResponses.push(new Promise((resolve) => { finish = resolve; }));
+    const user = await openValidatedReview();
+    await scheduleIn(user, 60);
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+    await screen.findByRole('button', { name: 'Placing order…' });
+    // A refreshed menu makes checkout review the meal again; wait until that review has answered.
+    const reviews = () => fetch.mock.calls.filter(([url]) => url === '/api/checkout/review').length;
+    const reviewsBefore = reviews();
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await vi.waitFor(() => expect(reviews()).toBe(reviewsBefore + 1));
+    await act(async () => {});
+
+    expect(screen.getByRole('button', { name: 'Placing order…' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'As soon as possible' })).toBeDisabled();
+    expect(screen.getByLabelText('Date and time')).toBeDisabled();
+    await act(async () => finish(response(order, 201)));
+    await vi.waitFor(() => expect(onOrderPlaced).toHaveBeenCalledWith(order));
+    expect(savedCart().items).toEqual({});
+    expect(orderCalls()).toHaveLength(1);
+  });
+
+  it('resends an unchanged order with its checkout key even when the pickup time is now too soon', async () => {
+    // The first attempt saved the order, but its answer was lost. Retrying with the same key is
+    // how the student gets the confirmation, so the browser must not block it on the pickup time.
+    orderResponses.push(response({ detail: 'Could not save your order.' }, 503));
+    const user = await openValidatedReview();
+    await scheduleIn(user, 20);
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+    expect(await screen.findByText(/Could not place your order/)).toBeInTheDocument();
+    const firstKey = JSON.parse(orderCalls()[0][1].body).idempotencyKey;
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60 * 1000);
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    await vi.waitFor(() => expect(onOrderPlaced).toHaveBeenCalledWith(order));
+    const retry = JSON.parse(orderCalls()[1][1].body);
+    expect(retry.idempotencyKey).toBe(firstKey);
+    expect(retry.scheduledFor).toBe(JSON.parse(orderCalls()[0][1].body).scheduledFor);
+  });
+
+  it('does not place an order whose pickup time became too soon while checkout was open', async () => {
+    const user = await openValidatedReview();
+    await scheduleIn(user, 20);
+    const later = Date.now() + 10 * 60 * 1000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    expect(await screen.findByText('Choose a pickup time from 15 minutes to 7 days from now.')).toBeInTheDocument();
+    expect(orderCalls()).toEqual([]);
+  });
+
+  it('shows the reason the server gives for refusing a pickup time', async () => {
+    orderResponses.push(response({ detail: 'Choose a pickup time at least 10 minutes from now.' }, 422));
+    const user = await openValidatedReview();
+    await scheduleIn(user, 60);
+
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    expect(await screen.findByText('Choose a pickup time at least 10 minutes from now.')).toBeInTheDocument();
+    expect(savedCart().items).toEqual(meal.items);
   });
 
   it('retries a failed attempt with the same checkout key and keeps the cart meanwhile', async () => {

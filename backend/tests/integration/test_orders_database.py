@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -81,9 +82,11 @@ def restore_burger(admin):
     admin.table("menu_items").update({"available": True}).eq("id", "pub-burger").execute()
 
 
-def place(client, token, key=None, items=FULL_MEAL, swipes=1):
+def place(client, token, key=None, items=FULL_MEAL, swipes=1, scheduled_for=None):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     body = {"swipes": swipes, "idempotencyKey": key or str(uuid4()), "items": items}
+    if scheduled_for is not None:
+        body["scheduledFor"] = scheduled_for
     return client.post("/orders", json=body, headers=headers)
 
 
@@ -111,6 +114,18 @@ def test_placing_an_order_stores_it_in_the_database(client, admin, student, plac
         {"menu_item_id": "straight-cut-fries", "name": "Straight Cut Fries", "swipe_type": "Side", "quantity": 1},
         {"menu_item_id": "sweet-tea", "name": "Sweet Tea", "swipe_type": "Drink", "quantity": 1},
     ]
+
+
+def test_a_scheduled_pickup_is_stored_and_read_back(client, admin, student, placed):
+    scheduled = datetime.now(timezone.utc) + timedelta(hours=2)
+
+    response = place(client, student[0], scheduled_for=scheduled.isoformat())
+
+    assert response.status_code == 201
+    placed.append(response.json()["id"])
+    stored = admin.table("orders").select("scheduled_for").eq("id", response.json()["id"]).single().execute().data
+    assert datetime.fromisoformat(stored["scheduled_for"]) == scheduled
+    assert datetime.fromisoformat(response.json()["scheduledFor"]) == scheduled
 
 
 def test_retrying_with_the_same_key_stores_one_order(client, admin, student, placed):
@@ -272,6 +287,34 @@ def test_a_fourth_order_in_progress_is_refused(client, admin, fresh_student):
     assert place(client, token, first_key).status_code == 201
     stored = admin.table("orders").select("id").eq("user_id", user_id).execute().data
     assert len(stored) == 3
+
+
+def test_meals_scheduled_for_later_do_not_count_as_orders_in_progress(client, fresh_student):
+    """US-35: three meals booked for later in the week leave room to order one now."""
+    token, _ = fresh_student
+    for days in (1, 2, 3):
+        later = datetime.now(timezone.utc) + timedelta(days=days)
+        assert place(client, token, scheduled_for=later.isoformat()).status_code == 201
+
+    assert place(client, token).status_code == 201
+
+
+def test_the_database_names_a_pickup_time_that_is_too_soon(admin, student):
+    """The API checks the window first, but the database function has the final say, with its
+    own errcode so the API doesn't report it as a changed menu."""
+    db = user_client(student[0])
+    soon = datetime.now(timezone.utc) + timedelta(minutes=2)
+    items = [{"id": item["id"], "quantity": 1} for item in FULL_MEAL]
+    key = str(uuid4())
+
+    with pytest.raises(APIError) as failure:
+        db.rpc("place_scheduled_order", {
+            "p_idempotency_key": key, "p_swipes": 1, "p_items": items, "p_scheduled_for": soon.isoformat(),
+        }).execute()
+
+    assert failure.value.code == "PT422"
+    assert failure.value.details == "pickup_too_soon"
+    assert stored_orders(admin, key) == []
 
 
 def test_retries_sent_together_at_the_limit_return_the_same_order(admin, fresh_student):

@@ -7,6 +7,7 @@ export const emptyCart = () => ({ swipes: 1, items: {}, reviewedTypes: {}, custo
 const record = (value) => value && typeof value === 'object' && !Array.isArray(value);
 const validQuantity = (value) => Number.isInteger(value) && value >= 1 && value <= MAX_SWIPES;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const scheduledTime = (value) => typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(value) && !Number.isNaN(Date.parse(value));
 
 // A checkout key identifies one order attempt, so retrying a failed submission can't
 // create a duplicate order. Any change to the cart makes it a new order with a new key.
@@ -42,9 +43,23 @@ export function restoreCart(serialized) {
       reviewedTypes: Object.fromEntries(entries.filter(([id]) => SWIPE_TYPES.includes(value.reviewedTypes?.[id])).map(([id]) => [id, value.reviewedTypes[id]])),
       customizations,
       ...(value.noSide === true ? { noSide: true } : {}),
+      ...(scheduledTime(value.scheduledFor) ? { scheduledFor: new Date(value.scheduledFor).toISOString() } : {}),
       ...(typeof value.checkoutKey === 'string' && UUID.test(value.checkoutKey) ? { checkoutKey: value.checkoutKey } : {}),
     };
   } catch { return emptyCart(); }
+}
+
+export function setScheduledFor(cart, value) {
+  if (value == null || value === '') {
+    if (!cart.scheduledFor) return cart;
+    const next = changed(cart);
+    delete next.scheduledFor;
+    return next;
+  }
+  if (!scheduledTime(value)) return cart;
+  const normalized = new Date(value).toISOString();
+  if (cart.scheduledFor === normalized) return cart;
+  return { ...changed(cart), scheduledFor: normalized };
 }
 
 function countsByType(items, catalog) {

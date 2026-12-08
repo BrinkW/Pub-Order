@@ -1,7 +1,7 @@
 // Unit tests for the order status rules behind the confirmation page (US4) and pickup tracking (US6).
 import { describe, expect, it } from 'vitest';
 import {
-  ORDER_STATUSES, canCancel, formatPlacedAt, isOpenOrder, isOrder, isOrderId, shortOrderId, statusMessage, statusSteps,
+  ORDER_STATUSES, canCancel, formatPlacedAt, formatScheduledFor, isOpenOrder, isOrder, isOrderId, shortOrderId, statusMessage, statusSteps,
   stepLabel, swipeLabel,
 } from './order-status.js';
 
@@ -109,5 +109,18 @@ describe('formatPlacedAt', () => {
 
   it('returns nothing for an unreadable time', () => {
     expect(formatPlacedAt('not a date', now)).toBe('');
+  });
+});
+
+describe('scheduled pickup', () => {
+  it('formats a saved pickup time and accepts it in an order response', () => {
+    const scheduledFor = new Date(2026, 11, 8, 12, 30).toISOString();
+    expect(formatScheduledFor(scheduledFor)).toMatch(/Dec 8.*12:30/);
+    expect(isOrder(order({ scheduledFor }))).toBe(true);
+  });
+
+  it('rejects an unreadable pickup time', () => {
+    expect(formatScheduledFor('later')).toBe('');
+    expect(isOrder(order({ scheduledFor: 'later' }))).toBe(false);
   });
 });

@@ -2,19 +2,48 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { checkoutErrors, getCartSummary } from './cart.js';
 import { placeOrder, reviewCart } from './menu-api.js';
 
-export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChanges, onEnsureCheckoutKey, onOrderPlaced }) {
+const MINUTE = 60 * 1000;
+// The server takes pickup 10 minutes to 7 days ahead. Asking for 15 leaves time to place the order.
+const pickupWindow = (now) => ({
+  earliest: new Date(Math.ceil((now + 15 * MINUTE) / MINUTE) * MINUTE),
+  latest: new Date(Math.floor((now + 7 * 24 * 60 * MINUTE) / MINUTE) * MINUTE),
+});
+const pickupProblem = (scheduled, { earliest, latest }) => (!scheduled || scheduled < earliest || scheduled > latest)
+  ? 'Choose a pickup time from 15 minutes to 7 days from now.' : '';
+
+const localInput = (date) => {
+  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return shifted.toISOString().slice(0, 16);
+};
+
+export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChanges, onSchedule, onEnsureCheckoutKey, onOrderPlaced }) {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [signInRequired, setSignInRequired] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [closedProblem, setClosedProblem] = useState('');
-  const activeRequest = useRef(0);
+  const [scheduleMode, setScheduleMode] = useState(cart.scheduledFor ? 'later' : 'asap');
+  // The window moves with the clock, so a time that was fine when checkout opened can become too soon.
+  const [now, setNow] = useState(() => Date.now());
+  const activeRequest = useRef(0); // the latest review; a newer one makes older answers stale
+  const placeRequest = useRef(0); // the latest Place order; menu refreshes don't touch it
   const heading = useRef(null);
   const problemTitle = useId();
   useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30 * 1000);
+    return () => clearInterval(timer);
+  }, []);
   const summary = getCartSummary(cart, catalog);
   const errors = checkoutErrors(cart, catalog);
+  const { earliest, latest } = pickupWindow(now);
+  const scheduled = cart.scheduledFor ? new Date(cart.scheduledFor) : null;
+  // A checkout key means this exact cart was already sent, and any change to it drops the key.
+  // Resending it is a retry: the server returns the saved order before it looks at the pickup
+  // time, so the browser must not block it because the time has since become too soon.
+  const retrying = Boolean(cart.checkoutKey && scheduled);
+  const scheduleError = scheduleMode === 'later' && !retrying ? pickupProblem(scheduled, { earliest, latest }) : '';
   // Adding a checkout key doesn't change the meal, so it must not reset the review.
   const meal = JSON.stringify([cart.swipes, cart.items, cart.reviewedTypes, cart.customizations]);
 
@@ -37,7 +66,9 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
   }
 
   useEffect(() => {
-    setResult(null); setError(''); setSignInRequired(false); setPlacing(false);
+    // Only the review resets here. An order that is saving keeps `placing` (and the pickup
+    // controls locked) until its own request finishes, even when the menu refreshes meanwhile.
+    setResult(null); setError(''); setSignInRequired(false);
     reviewCurrent();
     return () => { activeRequest.current += 1; };
     // Review again whenever the meal or the menu changes. The checkout key is not part of the meal.
@@ -46,6 +77,12 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
 
   async function submit() {
     if (placing || checking || errors.length || signInRequired || (result && !result.canSubmit)) return;
+    if (scheduleMode === 'later' && !retrying) {
+      // Check against the clock now, not the last timer tick.
+      const current = Date.now();
+      setNow(current);
+      if (pickupProblem(scheduled, pickupWindow(current))) return;
+    }
     let review = result?.canSubmit ? result : null;
     if (!review) {
       const request = ++activeRequest.current;
@@ -66,7 +103,8 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
       }
     }
     const keyed = onEnsureCheckoutKey ? onEnsureCheckoutKey() : cart;
-    const request = ++activeRequest.current;
+    const request = ++placeRequest.current;
+    activeRequest.current += 1; // an older review answer must not replace this order's outcome
     setClosedProblem('');
     setPlacing(true); setError(''); setSignInRequired(false);
     try {
@@ -76,19 +114,19 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
         onOrderPlaced?.(outcome.order, keyed.checkoutKey);
         return;
       }
-      if (request !== activeRequest.current) return;
+      if (request !== placeRequest.current) return;
       const latest = outcome.issues ? await reviewCart(keyed, catalog) : outcome;
-      if (request !== activeRequest.current) return;
+      if (request !== placeRequest.current) return;
       if (latest.signInRequired) setSignInRequired(true);
       else setResult(latest);
     } catch (failure) {
-      if (request === activeRequest.current) setError(failure.message);
+      if (request === placeRequest.current) setError(failure.message);
     } finally {
-      if (request === activeRequest.current) setPlacing(false);
+      if (request === placeRequest.current) setPlacing(false);
     }
   }
 
-  const cannotPlace = checking || placing || errors.length > 0 || signInRequired || Boolean(result && !result.canSubmit) || (!result?.canSubmit && !error);
+  const cannotPlace = checking || placing || errors.length > 0 || Boolean(scheduleError) || signInRequired || Boolean(result && !result.canSubmit) || (!result?.canSubmit && !error);
   const problemKey = JSON.stringify([errors, error, signInRequired, result?.issues || []]);
   const hasProblem = errors.length > 0 || Boolean(error) || signInRequired || Boolean(result?.issues.length);
   const showProblem = hasProblem && !checking && !placing && closedProblem !== problemKey;
@@ -110,6 +148,26 @@ export default function Checkout({ cart, catalog, onBack, onSignIn, onAcceptChan
       {summary.items.map((item) => <li key={item.id}><strong>{item.name}{item.quantity > 1 ? ` × ${item.quantity}` : ''}</strong><span>{partName[item.swipeType] || item.swipeType}{item.customization ? ` · ${item.customization}` : ''}</span></li>)}
     </ul>
     <div className="menu-subtotal"><span>Total</span><strong>{cart.swipes} meal {cart.swipes === 1 ? 'swipe' : 'swipes'}</strong></div>
+    {/* Changing the time gives the cart a new checkout key, so it is locked while an order is saving. */}
+    <fieldset className="checkout-schedule" disabled={placing}>
+      <legend>Pickup time</legend>
+      <label><input type="radio" name="pickup-time" checked={scheduleMode === 'asap'} onChange={() => { setScheduleMode('asap'); onSchedule?.(null); }} /> As soon as possible</label>
+      <label><input type="radio" name="pickup-time" checked={scheduleMode === 'later'} onChange={() => setScheduleMode('later')} /> Schedule for later</label>
+      {scheduleMode === 'later' && <label className="checkout-schedule-time" htmlFor="scheduled-for">
+        Date and time
+        <input
+          id="scheduled-for"
+          type="datetime-local"
+          min={localInput(earliest)}
+          max={localInput(latest)}
+          value={scheduled && !Number.isNaN(scheduled.getTime()) ? localInput(scheduled) : ''}
+          aria-invalid={Boolean(scheduleError)}
+          aria-describedby={scheduleError ? 'schedule-error' : undefined}
+          onChange={(event) => onSchedule?.(event.target.value ? new Date(event.target.value).toISOString() : null)}
+        />
+      </label>}
+      {scheduleError && <p id="schedule-error" className="checkout-schedule-error">{scheduleError}</p>}
+    </fieldset>
     {showProblem && <div className="customize-backdrop" onMouseDown={() => setClosedProblem(problemKey)}>
       <section className="customize-dialog order-problem" role="dialog" aria-modal="true" aria-labelledby={problemTitle} onMouseDown={(event) => event.stopPropagation()}>
         <h2 id={problemTitle}>{signInRequired && errors.length === 0 && !error && !result?.issues.length ? 'Sign in to continue' : 'This order needs a change'}</h2>

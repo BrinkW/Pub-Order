@@ -6,7 +6,7 @@ student, so row-level security applies."""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
@@ -15,7 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from postgrest import SyncPostgrestClient
 from postgrest.constants import DEFAULT_POSTGREST_CLIENT_HEADERS
 from postgrest.exceptions import APIError
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.auth import bearer, get_current_user
 from app.config import get_settings
@@ -25,7 +25,7 @@ from app.menu import CheckoutRequest, review_cart
 router = APIRouter()
 
 ORDER_COLUMNS = (
-    "id,status,swipes,created_at,student_email,"
+    "id,status,swipes,created_at,scheduled_for,student_email,"
     "order_items(menu_item_id,name,swipe_type,quantity,customization)"
 )
 TYPE_ORDER = ["Entry", "Side", "Drink"]
@@ -33,6 +33,11 @@ MAX_ORDER_PAGE = 100  # most orders one list request returns (the kitchen board 
 INVALID_ORDER = "22023"  # errcode raised by place_order() for a meal it won't accept
 WRONG_STATE = "55000"  # errcode for a cancel that is too late, or a status change to a cancelled order
 TOO_MANY_ORDERS = "PT429"  # errcode from place_order() when a student hits an order limit (SEC-03)
+BAD_PICKUP = "PT422"  # errcode from place_scheduled_order() for a pickup time outside the window (US-35)
+PICKUP_MESSAGES = {
+    "pickup_too_soon": "Choose a pickup time at least 10 minutes from now.",
+    "pickup_too_far": "Pickup can be scheduled up to 7 days ahead.",
+}
 ORDER_LIMIT_MESSAGES = {
     "open_orders": "You already have 3 orders in progress. Pick one up or cancel one before ordering again.",
     "recent_orders": "You've placed 5 orders in the last 10 minutes. Please wait a few minutes and try again.",
@@ -47,6 +52,30 @@ TOO_LATE_TO_CANCEL = {
 class PlaceOrderRequest(CheckoutRequest):
     model_config = ConfigDict(extra="forbid")
     idempotencyKey: UUID
+    scheduledFor: datetime | None = None
+
+    @field_validator("scheduledFor")
+    @classmethod
+    def valid_schedule(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("scheduledFor needs a timezone.")
+        # The pickup window is checked in place_order, after a retry has had the chance to
+        # return its saved order: a retry must not fail because its pickup time is now too soon.
+        return value.astimezone(timezone.utc)
+
+
+def pickup_problem(scheduled: datetime | None) -> str | None:
+    """Why a new order's pickup time is not allowed, or None if it is."""
+    if scheduled is None:
+        return None
+    now = datetime.now(timezone.utc)
+    if scheduled < now + timedelta(minutes=10):
+        return PICKUP_MESSAGES["pickup_too_soon"]
+    if scheduled > now + timedelta(days=7):
+        return PICKUP_MESSAGES["pickup_too_far"]
+    return None
 
 
 class OrderStatusUpdate(BaseModel):
@@ -116,6 +145,8 @@ def order_json(row: dict[str, Any]) -> dict[str, Any]:
     }
     if row.get("student_email"):
         result["studentEmail"] = row["student_email"]
+    if row.get("scheduled_for"):
+        result["scheduledFor"] = row["scheduled_for"]
     return result
 
 
@@ -141,6 +172,10 @@ def place_order(
     if existing is not None:
         return existing
 
+    problem = pickup_problem(order.scheduledFor)
+    if problem:
+        raise HTTPException(422, problem)
+
     review = review_cart(order)
     if not review["canSubmit"]:
         raise HTTPException(409, {"message": "Your meal needs review before ordering.", "issues": review["issues"]})
@@ -148,6 +183,7 @@ def place_order(
     params: Any = {
         "p_idempotency_key": str(order.idempotencyKey),
         "p_swipes": order.swipes,
+        "p_scheduled_for": order.scheduledFor.isoformat() if order.scheduledFor else None,
         "p_items": [{
             "id": item.id,
             "quantity": item.quantity,
@@ -155,9 +191,13 @@ def place_order(
         } for item in order.items],
     }
     try:
-        order_id = db.rpc("place_order", params).execute().data
+        order_id = db.rpc("place_scheduled_order", params).execute().data
         saved = fetch_order(db, str(order_id))
     except APIError as exc:
+        if exc.code == BAD_PICKUP:
+            # The time passed the check above but was too soon by the time the database saw it.
+            message = PICKUP_MESSAGES.get(exc.details or "", PICKUP_MESSAGES["pickup_too_soon"])
+            raise HTTPException(422, message) from exc
         if exc.code == INVALID_ORDER:
             raise HTTPException(409, {
                 "message": "The menu changed while you were ordering. Look over your order and try again.",

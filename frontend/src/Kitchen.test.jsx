@@ -52,6 +52,25 @@ describe('Kitchen orders', () => {
     expect(await screen.findByRole('button', { name: 'Preparing' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('keeps meals scheduled for later apart from open orders, soonest pickup first (US-35)', async () => {
+    const inHours = (hours) => new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+    const id = (n) => `${n}a1b2c3d-0000-4000-8000-000000000001`;
+    loadOrders.mockResolvedValue({ orders: [
+      { ...order, id: id(2), scheduledFor: inHours(48) },
+      { ...order, id: id(3), scheduledFor: inHours(3) },
+      { ...order, id: id(4), scheduledFor: inHours(0.25) },
+      order,
+    ] });
+    render(<Kitchen email="kitchen@puborder.test" onSignOut={vi.fn()} />);
+
+    const later = await screen.findByRole('region', { name: 'Scheduled for later' });
+    const open = screen.getByRole('region', { name: 'Open' });
+    expect([...later.querySelectorAll('strong')].map((node) => node.textContent))
+      .toEqual(['Order #3A1B2C3D', 'Order #2A1B2C3D']);
+    expect([...open.querySelectorAll('strong')].map((node) => node.textContent))
+      .toEqual(['Order #4A1B2C3D', 'Order #0A1B2C3D']);
+  });
+
   it('moves a cancelled order out of the open queue with no status buttons (US23)', async () => {
     loadOrders.mockResolvedValue({ orders: [{ ...order, status: 'Cancelled' }] });
     render(<Kitchen email="kitchen@puborder.test" onSignOut={vi.fn()} />);
