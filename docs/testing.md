@@ -3,7 +3,7 @@
 This page lists every automated test in the project: where it is and what it checks. For how to run the tests, see [Running tests](../README.md#running-tests) in the README.
 
 **Totals:**
-- **Backend (pytest):** 191 tests: 152 unit, 39 integration
+- **Backend (pytest):** 235 tests: 196 unit, 39 integration
 - **Frontend (Vitest + React Testing Library):** 318 tests: 294 unit and component, 24 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
@@ -19,7 +19,7 @@ Tests marked "×N" run once per input listed.
 
 **Integration tests never touch the team's hosted Supabase.** CI starts a throwaway local Supabase with [start-local-supabase.sh](../.github/scripts/start-local-supabase.sh): Postgres, Auth and the REST API in Docker, with `supabase/migrations` applied and a test user created. Without it, the integration tests and the real-backend E2E journeys are skipped locally. In CI, a skipped one counts as a failure (`PUB_ORDER_REQUIRE_INTEGRATION=1`), so a broken setup can't pass quietly.
 
-GitHub Actions ([.github/workflows/tests.yml](../.github/workflows/tests.yml)) runs on every pull request and every push to `main`. The **backend** and **frontend** jobs run install → lint → type check → unit tests → integration tests → coverage report, stopping at the first failure. Coverage below 70% of branches fails the job. A **security** job runs alongside them: secret scan (gitleaks), static analysis (Bandit, Semgrep) and dependency audits (pip-audit, npm audit), failing on any High finding; see [security/scans/](security/scans/README.md). An **image** job also runs alongside them on every pull request. It builds the Docker image, so a broken Dockerfile fails the check, and smoke-tests the container: the page loads, `/config.js` carries the configured public key, `/api/me` returns 401 without a token, `/api/health` reports this build's version and commit, and the process runs as the non-root `pub` user. On a push to `main` it pushes the image to GitHub Container Registry as `ghcr.io/brinkw/pub-order:<commit SHA>`. Then **deploy-staging** applies the migrations to the staging database (`supabase db push`), runs [seed_staging.py](../.github/scripts/seed_staging.py) (the smoke-test account, with its old orders cleared so the SEC-03 limits never block a run), deploys that exact image to Render and waits until staging's `/api/health` reports the commit. **staging-smoke** then runs against the staging URL; production promotion refuses any commit whose staging-smoke job did not pass. Runs for pushes to `main` share one concurrency group with `queue: max`, so they go one at a time in merge order and none is skipped: the next merge can't migrate, re-seed or redeploy staging until this run's smoke tests finish. **e2e** runs after backend and frontend pass, and **deliver** packages a versioned zip on every push to `main` once every job, including security, has passed, then smoke-tests that zip the same way.
+GitHub Actions ([.github/workflows/tests.yml](../.github/workflows/tests.yml)) runs on every pull request and every push to `main`. The **backend** and **frontend** jobs run install → lint → type check → unit tests → integration tests → coverage report, stopping at the first failure. Coverage below 70% of branches fails the job. A **security** job runs alongside them: secret scan (gitleaks), static analysis (Bandit, Semgrep) and dependency audits (pip-audit, npm audit), failing on any High finding; see [security/scans/](security/scans/README.md). An **image** job also runs alongside them on every pull request. It builds the Docker image, so a broken Dockerfile fails the check, and smoke-tests the container: the page loads, `/config.js` carries the configured public key, `/api/me` returns 401 without a token, `/api/health` reports this build's version and commit, and the process runs as the non-root `pub` user. On a push to `main` it pushes the image to GitHub Container Registry as `ghcr.io/brinkw/pub-order:<commit SHA>`. Then **deploy-staging** applies the migrations to the staging database (`supabase db push`), runs [seed_staging.py](../.github/scripts/seed_staging.py) (the smoke-test account, with its old orders cleared so the SEC-03 limits never block a run), deploys that exact image to Render and waits until staging's `/api/health` reports the commit. **staging-smoke** then runs [staging_smoke.py](../.github/scripts/staging_smoke.py) against the staging URL: health (this commit and version, database reachable), the page and `/config.js`, login (the seeded smoke student signs in and `/api/me` returns it; a guest gets 401), and an order (placed, read back, found in the history, then cancelled). Production promotion refuses any commit whose staging-smoke job did not pass. Runs for pushes to `main` share one concurrency group with `queue: max`, so they go one at a time in merge order and none is skipped: the next merge can't migrate, re-seed or redeploy staging until this run's smoke tests finish. **e2e** runs after backend and frontend pass, and **deliver** packages a versioned zip on every push to `main` once every job, including security, has passed, then smoke-tests that zip the same way.
 
 ## Seam map
 
@@ -157,6 +157,59 @@ Covers `GET /health` in [app/health.py](../backend/app/health.py), served at `/a
 | [`test_reports_version_commit_and_reachable_database`](../backend/tests/test_health.py#L28) | With the database reachable it returns 200 with `status: ok`, the `APP_VERSION` and `APP_COMMIT` baked into the image, and `database: reachable`. It reads one public menu row with the anon key and a 3-second timeout, and the response is never cached. |
 | [`test_unreachable_database_gives_503`](../backend/tests/test_health.py#L58) ×3 | A connection error, a timeout or a server error gives 503 with `status: degraded` and `database: unreachable`, and still reports the commit. |
 | [`test_missing_supabase_settings_skip_the_database_call`](../backend/tests/test_health.py#L69) | Without Supabase settings it doesn't call out at all, returns 503, and reports `dev` for the version and commit. |
+| [`test_head_works_for_uptime_checkers`](../backend/tests/test_health.py#L84) | `HEAD /health` answers too (many uptime checkers send HEAD), and isn't cached. |
+| [`test_a_supabase_error_status_counts_as_unreachable`](../backend/tests/test_health.py#L93) | Supabase answering with an error status (here 401, a wrong key) counts as unreachable, and the reason is logged. |
+
+### Structured logs and request IDs (EN-12): [test_logs.py](../backend/tests/test_logs.py)
+
+Covers [app/logs.py](../backend/app/logs.py): the request-ID middleware, the JSON log format and the log settings.
+
+| Test | What it checks |
+|---|---|
+| [`test_every_response_carries_a_generated_request_id`](../backend/tests/test_logs.py#L27) | Every response has an `X-Request-ID` header, different for each request. |
+| [`test_a_well_formed_incoming_request_id_is_kept`](../backend/tests/test_logs.py#L35) | A caller's own short, plain request ID (like the smoke tests' and the monitor's) is kept and echoed. |
+| [`test_a_malformed_incoming_request_id_is_replaced`](../backend/tests/test_logs.py#L42) ×4 | A too-short, too-long, or space- or quote-containing ID is replaced, so callers can't inject text into the logs. |
+| [`test_access_line_is_json_with_request_id_status_and_duration`](../backend/tests/test_logs.py#L49) | Each request writes one JSON access line with time (UTC), level, logger, request ID, method, path, status and duration. |
+| [`test_the_security_line_for_the_same_request_shares_its_request_id`](../backend/tests/test_logs.py#L66) | The SEC-04 refused-request line carries the same request ID as the access line. |
+| [`test_access_level_follows_the_outcome`](../backend/tests/test_logs.py#L86) ×5 | INFO for success, WARNING for 4xx, ERROR for 5xx; a passing health check is DEBUG so Render's constant checks don't flood the log. |
+| [`test_tokens_and_query_strings_never_reach_the_logs`](../backend/tests/test_logs.py#L90) | A token in the header or the query string never appears in any log line. |
+| [`test_an_unhandled_error_is_logged_with_its_trace_and_returns_the_request_id`](../backend/tests/test_logs.py#L101) | An unexpected exception is logged at ERROR with its traceback, and the user gets a plain 500 with the request ID to report. |
+| [`test_a_failed_health_check_logs_a_warning_with_the_reason_and_request_id`](../backend/tests/test_logs.py#L127) | A failed database check is logged with its reason and the caller's request ID, and never with the key. |
+| [`test_log_level_and_text_format_come_from_the_environment`](../backend/tests/test_logs.py#L147) | `LOG_LEVEL` and `LOG_FORMAT=text` take effect, and configuring twice doesn't add a second handler. |
+| [`test_an_unknown_log_level_falls_back_to_info`](../backend/tests/test_logs.py#L169) | An unknown `LOG_LEVEL` falls back to INFO. |
+
+### Staging smoke tests (EN-10): [test_staging_smoke.py](../backend/tests/test_staging_smoke.py)
+
+Runs [.github/scripts/staging_smoke.py](../.github/scripts/staging_smoke.py) against a fake staging site (a local HTTP server standing in for the app and Supabase Auth), to check that a good deploy passes and each kind of broken deploy fails at the right check.
+
+| Test | What it checks |
+|---|---|
+| [`test_a_healthy_deploy_passes_every_check`](../backend/tests/test_staging_smoke.py#L141) | All four checks pass; the order uses the first *available* entrée and drink, and is cancelled afterwards; every request has a `smoke-` request ID; the access token is never printed. |
+| [`test_a_stale_deploy_fails_the_health_check_and_skips_the_rest`](../backend/tests/test_staging_smoke.py#L155) | Staging still running an older commit fails health, and login and order are skipped. |
+| [`test_an_unreachable_database_fails_health`](../backend/tests/test_staging_smoke.py#L166) | A 503 from `/api/health` fails health. |
+| [`test_a_broken_sign_in_fails_login`](../backend/tests/test_staging_smoke.py#L175) | A failed sign-in fails login, skips the order check, and never prints the password. |
+| [`test_a_failed_order_fails_the_order_check`](../backend/tests/test_staging_smoke.py#L184) | A failed `POST /api/orders` fails the order check. |
+| [`test_a_menu_with_no_drink_fails_the_order_check`](../backend/tests/test_staging_smoke.py#L193) | A menu with no available drink fails, because no valid meal can be ordered. |
+| [`test_failures_are_github_annotations_in_ci`](../backend/tests/test_staging_smoke.py#L202) | In Actions, a failure is written as an `::error` annotation. |
+| [`test_main_needs_the_smoke_account`](../backend/tests/test_staging_smoke.py#L213) | Without `SMOKE_EMAIL`/`SMOKE_PASSWORD` or arguments it stops with exit code 2. |
+
+### Production monitoring (EN-13): [test_monitor_health.py](../backend/tests/test_monitor_health.py)
+
+Runs [.github/scripts/monitor_health.py](../.github/scripts/monitor_health.py), the check behind the hourly Monitor workflow, against a fake site.
+
+| Test | What it checks |
+|---|---|
+| [`test_a_healthy_site_passes_on_the_first_try`](../backend/tests/test_monitor_health.py#L74) | A healthy site passes after one request, which carries a `monitor-` request ID. |
+| [`test_one_slow_start_is_not_an_outage`](../backend/tests/test_monitor_health.py#L84) | A failed first try (a waking free instance) followed by a healthy one is not an outage. |
+| [`test_three_failures_are_an_outage`](../backend/tests/test_monitor_health.py#L94) | Three failed tries, 30 seconds apart, are an outage, each with its own request ID. |
+| [`test_no_answer_at_all_is_an_outage`](../backend/tests/test_monitor_health.py#L106) | A site that doesn't answer at all is an outage. |
+| [`test_the_result_is_written_for_the_alert_step_and_the_summary`](../backend/tests/test_monitor_health.py#L114) | The result is written to the step outputs for the alert step, and a table of attempts to the job summary. |
+| [`test_main_checks_the_health_path_of_the_site`](../backend/tests/test_monitor_health.py#L131) | The script checks `<site>/api/health` and needs its two arguments. |
+| [`test_json_that_is_not_an_object_is_an_outage_not_a_crash`](../backend/tests/test_monitor_health.py#L151) ×3 | A health answer that is a JSON list, `null` or a string counts as down instead of crashing the check. |
+| [`test_bytes_that_are_not_utf8_are_an_outage_not_a_crash`](../backend/tests/test_monitor_health.py#L160) | A body that isn't valid UTF-8 counts as down instead of crashing the check. |
+| [`test_any_unexpected_error_is_an_outage_not_a_crash`](../backend/tests/test_monitor_health.py#L182) ×3 | A cut-off read, an SSL/OS error or any other exception counts as a failed try, so the alert is still raised. |
+| [`test_main_still_reports_if_the_check_itself_crashes`](../backend/tests/test_monitor_health.py#L195) | Even a bug in the check still writes `healthy=false` for the alert step. |
+| [`test_a_multi_line_detail_is_written_on_one_line`](../backend/tests/test_monitor_health.py#L209) | A detail with a line break can't add fake outputs (such as `healthy=true`) for the alert step. |
 
 ### Queue and wait estimate: [test_queue.py](../backend/tests/test_queue.py)
 
@@ -631,7 +684,7 @@ Runs the same way. For US4 it checks that the `orders` table is published to Sup
 |---|---|
 | [backend/tests/test_orders.py](../backend/tests/test_orders.py) | `GET /orders` returns at most 100 orders, pages back by `before` + `beforeId`, never skips orders placed at the same instant, compares the cursor in UTC, and rejects bad paging values with 422. |
 | [backend/tests/integration/test_order_tracking_database.py](../backend/tests/integration/test_order_tracking_database.py) | Against the real database: another student's history never includes the order, paging goes back in time, and two orders with the same `created_at` each appear once. |
-| [backend/tests/test_security_log.py](../backend/tests/test_security_log.py) | Every 401 and 403 is logged with method and path, and a token sent in the header or URL never reaches the log. |
+| [backend/tests/test_security_log.py](../backend/tests/test_security_log.py) | Every 401 and 403 is logged with method and path, a token sent in the header or URL never reaches the log, and neither does the client's IP address (`test_the_client_ip_address_is_never_logged`). |
 | [frontend/src/MyOrders.test.jsx](../frontend/src/MyOrders.test.jsx) | Each row shows its date and total; Load older orders asks for the page before the oldest order shown and appears only when the last page was full; a failed older page keeps what is on screen. |
 | [frontend/src/order-notifications.test.js](../frontend/src/order-notifications.test.js) | Which status changes notify (Preparing, Ready), that each notifies once (even after a stale read), that another student's row is ignored, and the browser notification and permission. |
 | [frontend/src/useOrderNotifications.test.jsx](../frontend/src/useOrderNotifications.test.jsx) | The Realtime subscription is filtered to the signed-in student; the app polls only while Realtime is down and an order is in progress, and keeps going after a failed poll. |
