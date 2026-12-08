@@ -3,8 +3,8 @@
 This page lists every automated test in the project: where it is and what it checks. For how to run the tests, see [Running tests](../README.md#running-tests) in the README.
 
 **Totals:**
-- **Backend (pytest):** 239 tests: 201 unit, 38 integration
-- **Frontend (Vitest + React Testing Library):** 206 tests: 188 unit and component, 18 integration
+- **Backend (pytest):** 247 tests: 208 unit, 39 integration
+- **Frontend (Vitest + React Testing Library):** 318 tests: 294 unit and component, 24 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
 
@@ -33,6 +33,7 @@ GitHub Actions ([.github/workflows/tests.yml](../.github/workflows/tests.yml)) r
 | App + Login + Menu + cart + browser storage | `signin-flow.integration.test.jsx` | Real components; Supabase and `fetch` faked |
 | FastAPI → database **writes** (orders) | `test_orders_database.py`, `orders.sql` | Real (local Supabase), no mocks |
 | Database status → FastAPI → student (order confirmation and pickup tracking, US4/US6) | `test_order_tracking_database.py`, `order-tracking.spec.js` | Real (local Supabase), no mocks |
+| Browser → FastAPI → aggregate queue snapshot (US-34) | `queue-api.test.js`, `CrowdMeter.test.jsx`, `test_queue.py`, `test_order_tracking_database.py`, `orders.sql` | Real database in backend integration and SQL tests; faked in unit/component tests |
 | App + Menu + Checkout + OrderPage + MyOrders + hash routing | `order-tracking.integration.test.jsx` | Real components; Supabase and `fetch` faked |
 
 ## Backend
@@ -215,6 +216,19 @@ Runs [.github/scripts/monitor_health.py](../.github/scripts/monitor_health.py), 
 | [`test_main_still_reports_if_the_check_itself_crashes`](../backend/tests/test_monitor_health.py#L276) | Even a bug in the check still writes `healthy=false` for the alert step. |
 | [`test_a_multi_line_detail_is_written_on_one_line`](../backend/tests/test_monitor_health.py#L290) | A detail with a line break can't add fake outputs (such as `healthy=true`) for the alert step. |
 
+### Queue and wait estimate: [test_queue.py](../backend/tests/test_queue.py)
+
+Covers public `GET /queue` in [app/queue.py](../backend/app/queue.py) (US-34). Supabase is faked here; the integration and SQL checks use the real `queue_snapshot()` database function.
+
+| Test | What it checks |
+|---|---|
+| [`test_anyone_can_read_the_queue_and_wait_estimate`](../backend/tests/test_queue.py#L25) | A guest receives only the active-order count and estimated minutes, the response is not cached, and the endpoint calls the aggregate database function. |
+| [`test_an_empty_queue_has_no_wait`](../backend/tests/test_queue.py#L37) | An empty kitchen queue returns 0 orders and 0 minutes. |
+| [`test_an_invalid_snapshot_is_temporarily_unavailable`](../backend/tests/test_queue.py#L48) ×3 | A missing or malformed database result fails closed with a sanitized 503. |
+| [`test_a_database_failure_is_temporarily_unavailable`](../backend/tests/test_queue.py#L57) | A database failure gives the same sanitized 503 without leaking database details. |
+
+The real-database test [`test_public_queue_estimate_counts_only_orders_still_waiting`](../backend/tests/integration/test_order_tracking_database.py#L75) confirms that Received and Preparing orders count, Ready orders do not, and no sign-in is required. `supabase/tests/orders.sql` separately checks that the `anon` role can execute only the aggregate function and that its count matches the protected table.
+
 ### CORS: [test_cors.py](../backend/tests/test_cors.py)
 
 Covers the CORS settings in [app/main.py](../backend/app/main.py), which decide which websites may call the backend from a browser.
@@ -387,6 +401,19 @@ Covers `getSupabase` in [supabase.js](../frontend/src/supabase.js). The real `@s
 | [returns null when the URL is missing](../frontend/src/supabase.test.js#L22) | With no `SUPABASE_URL`, no client is created. |
 | [returns null when the key is missing](../frontend/src/supabase.test.js#L31) | With no `SUPABASE_KEY`, no client is created. |
 | [creates the client once and reuses it](../frontend/src/supabase.test.js#L39) | With both set, the client is created with the right URL and key, and later calls return the same client. |
+
+### Queue estimate: [queue-api.test.js](../frontend/src/queue-api.test.js) and [CrowdMeter.test.jsx](../frontend/src/CrowdMeter.test.jsx)
+
+Covers the public queue request and the kitchen-queue card shown beside the crowd meter (US-34).
+
+| Test | What it checks |
+|---|---|
+| [`loads the public queue estimate without browser caching`](../frontend/src/queue-api.test.js#L15) | The browser requests `/api/queue` with caching disabled and returns the count and minutes. |
+| [`rejects an invalid queue snapshot`](../frontend/src/queue-api.test.js#L23) ×4 | Missing, negative, or fractional values are rejected rather than shown as a wait estimate. |
+| [`reports a failed queue request`](../frontend/src/queue-api.test.js#L34) | A failed API response becomes a plain temporary-unavailable message. |
+| [`shows the number of active orders and estimated wait`](../frontend/src/CrowdMeter.test.jsx#L22) | The card pluralizes the line count and shows the estimated minutes. |
+| [`shows no wait when the kitchen queue is empty`](../frontend/src/CrowdMeter.test.jsx#L31) | Zero orders gets the explicit no-wait state. |
+| [`keeps the menu usable when the queue estimate is unavailable`](../frontend/src/CrowdMeter.test.jsx#L38) | A queue outage shows a small unavailable state instead of breaking the menu. |
 
 ### Login page: [Login.test.jsx](../frontend/src/Login.test.jsx)
 
