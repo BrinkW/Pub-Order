@@ -3,8 +3,8 @@
 This page lists every automated test in the project: where it is and what it checks. For how to run the tests, see [Running tests](../README.md#running-tests) in the README.
 
 **Totals:**
-- **Backend (pytest):** 257 tests: 215 unit, 42 integration
-- **Frontend (Vitest + React Testing Library):** 330 tests: 306 unit and component, 24 integration
+- **Backend (pytest):** 262 tests: 218 unit, 44 integration
+- **Frontend (Vitest + React Testing Library):** 341 tests: 317 unit and component, 24 integration
 - **E2E (Playwright):** 11 tests
 - **Database (SQL):** two migration check scripts (menu and orders)
 
@@ -548,6 +548,8 @@ Covers ordering from checkout (US3) with the real Menu, Checkout, cart rules and
 | [locks the pickup time while the order is saving, so the cart still empties](../frontend/src/place-order.test.jsx#L131) | The pickup controls are disabled while Place order is saving, so the checkout key can't change and the cart empties once the order is saved. |
 | [keeps the pickup time locked when the menu refreshes while the order is saving](../frontend/src/place-order.test.jsx#L147) | A menu refresh during Place order re-reviews the meal but leaves the order saving and the pickup controls locked, so the cart empties and only one order is sent. |
 | [resends an unchanged order with its checkout key even when the pickup time is now too soon](../frontend/src/place-order.test.jsx#L171) | After a failed attempt, retrying the unchanged cart sends the same key and pickup time even once the time is under 15 minutes away, so a saved order whose answer was lost still comes back. |
+| [resends an unchanged order with its checkout key even after its item sold out](../frontend/src/place-order.test.jsx#L227) | **US-37:** the saved order took the last burger but its answer was lost. After the menu shows the burger sold out, the unchanged cart is still resent with the same key, and the saved order comes back. |
+| [checks the cart again once the server refuses a resent order](../frontend/src/place-order.test.jsx#L244) | When the server answers the resent key with 409 (no order was saved), the sold-out item is shown and Place order is disabled again. |
 | [does not place an order whose pickup time became too soon while checkout was open](../frontend/src/place-order.test.jsx#L191) | The pickup window follows the clock: a time that was 20 minutes away is refused 10 minutes later, and no order is sent. |
 | [shows the reason the server gives for refusing a pickup time](../frontend/src/place-order.test.jsx#L203) | A 422 about the pickup time shows the server's message, and the cart is kept. |
 
@@ -718,9 +720,21 @@ Runs the same way. For US4 it checks that the `orders` table is published to Sup
 
 | File | What it checks |
 |---|---|
-| [frontend/src/reorder.test.js](../frontend/src/reorder.test.js) | A past order comes back with its swipes, quantities, meal parts and customizations, as a new order (no old checkout key). Sold-out items and items no longer on the menu are left out with a reason. "No side" is kept only when the old order had no side on purpose. Limits are capped, and the menu opens on the first step that's missing something, or on review. |
+| [frontend/src/reorder.test.js](../frontend/src/reorder.test.js) | A past order comes back with its swipes, quantities, meal parts and customizations, as a new order (no old checkout key). Each item comes back limited to its current stock, with "only N left" as the reason. Sold-out items and items no longer on the menu are left out with a reason. "No side" is kept only when the old order had no side on purpose. Limits are capped, and the menu opens on the first step that's missing something, or on review. |
 | [frontend/src/MyOrders.test.jsx](../frontend/src/MyOrders.test.jsx), [OrderPage.test.jsx](../frontend/src/OrderPage.test.jsx) | Order again shows only on finished orders and hands that order to the app. |
 | [frontend/src/order-tracking.integration.test.jsx](../frontend/src/order-tracking.integration.test.jsx) | The whole app: Order again from My orders fills the cart, opens review and places it as a new order; a sold-out side is left out with a message and the Side step opens; the order page offers it for a picked-up order but not one in progress. |
+
+## Counted stock and restocking (US-37)
+
+| File | What it checks |
+|---|---|
+| [backend/tests/test_menu_checkout.py](../backend/tests/test_menu_checkout.py) | [`test_review_blocks_a_quantity_larger_than_current_stock`](../backend/tests/test_menu_checkout.py#L148): an item with no stock is reported sold out, and asking for more than is left gives an "Only N left" issue with code `low_stock`, so the menu doesn't mark the item sold out. |
+| [backend/tests/test_kitchen.py](../backend/tests/test_kitchen.py) | [`test_kitchen_can_restock_an_item_to_the_default`](../backend/tests/test_kitchen.py#L135) and [`test_a_student_cannot_restock_an_item`](../backend/tests/test_kitchen.py#L126): kitchen staff reset an item to 10 through `restock_item`; a student gets 403. |
+| [backend/tests/integration/test_orders_database.py](../backend/tests/integration/test_orders_database.py) | [`test_cancelling_an_order_returns_its_stock`](../backend/tests/integration/test_orders_database.py#L132): against the real database, an order takes its items from stock and cancelling it puts them back. |
+| [supabase/tests/menu_items.sql](../supabase/tests/menu_items.sql), [roles.sql](../supabase/tests/roles.sql) | Every seeded item starts with 10 in stock; zero stock makes an item unavailable and making it available restores 10; kitchen staff can restock and a student can't. |
+| [frontend/src/cart.test.js](../frontend/src/cart.test.js) | [stock limits quantity edits and checkout review](../frontend/src/cart.test.js#L66) and [a quantity above the current stock can still be lowered, but not raised](../frontend/src/cart.test.js#L72): a quantity can't be raised past the stock, checkout says how many are left, and a quantity that is now too high can still be lowered. |
+| [frontend/src/menu-api.test.js](../frontend/src/menu-api.test.js) | `restockItem` calls the kitchen endpoint and rejects an answer that doesn't confirm 10 in stock. |
+| [frontend/src/Kitchen.test.jsx](../frontend/src/Kitchen.test.jsx) | The kitchen menu shows each item's stock and restocks it to 10, and refreshes the counts while the page is open, so an item that sells out can be restocked without reloading. |
 
 ## E2E (Playwright)
 

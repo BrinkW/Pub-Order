@@ -39,6 +39,7 @@ FULL_MEAL = [
     {"id": "straight-cut-fries", "quantity": 1, "expectedSwipeType": "Side"},
     {"id": "sweet-tea", "quantity": 1, "expectedSwipeType": "Drink"},
 ]
+MEAL_ITEM_IDS = [item["id"] for item in FULL_MEAL]
 
 
 def sign_in(email, password):
@@ -57,6 +58,14 @@ def admin():
 @pytest.fixture(scope="module")
 def student():
     return sign_in(TEST_EMAIL, TEST_PASSWORD)
+
+
+@pytest.fixture(autouse=True)
+def reset_meal_stock(admin):
+    """Keep counted stock independent between database tests."""
+    admin.table("menu_items").update({"stock_count": 10}).in_("id", MEAL_ITEM_IDS).execute()
+    yield
+    admin.table("menu_items").update({"stock_count": 10}).in_("id", MEAL_ITEM_IDS).execute()
 
 
 @pytest.fixture(scope="module")
@@ -114,6 +123,27 @@ def test_placing_an_order_stores_it_in_the_database(client, admin, student, plac
         {"menu_item_id": "straight-cut-fries", "name": "Straight Cut Fries", "swipe_type": "Side", "quantity": 1},
         {"menu_item_id": "sweet-tea", "name": "Sweet Tea", "swipe_type": "Drink", "quantity": 1},
     ]
+    stock = admin.table("menu_items").select("id,stock_count").in_("id", MEAL_ITEM_IDS).execute().data
+    assert {item["id"]: item["stock_count"] for item in stock} == {
+        "pub-burger": 9, "straight-cut-fries": 9, "sweet-tea": 9,
+    }
+
+
+def test_cancelling_an_order_returns_its_stock(client, admin, student, placed):
+    response = place(client, student[0])
+    assert response.status_code == 201
+    order = response.json()
+    placed.append(order["id"])
+
+    cancelled = client.post(
+        f"/orders/{order['id']}/cancel", headers={"Authorization": f"Bearer {student[0]}"},
+    )
+
+    assert cancelled.status_code == 200
+    stock = admin.table("menu_items").select("id,stock_count").in_("id", MEAL_ITEM_IDS).execute().data
+    assert {item["id"]: item["stock_count"] for item in stock} == {
+        "pub-burger": 10, "straight-cut-fries": 10, "sweet-tea": 10,
+    }
 
 
 def test_a_scheduled_pickup_is_stored_and_read_back(client, admin, student, placed):

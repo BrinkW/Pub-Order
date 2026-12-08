@@ -33,6 +33,7 @@ MAX_ORDER_PAGE = 100  # most orders one list request returns (the kitchen board 
 INVALID_ORDER = "22023"  # errcode raised by place_order() for a meal it won't accept
 WRONG_STATE = "55000"  # errcode for a cancel that is too late, or a status change to a cancelled order
 TOO_MANY_ORDERS = "PT429"  # errcode from place_order() when a student hits an order limit (SEC-03)
+DEFAULT_STOCK = 10
 BAD_PICKUP = "PT422"  # errcode from place_scheduled_order() for a pickup time outside the window (US-35)
 PICKUP_MESSAGES = {
     "pickup_too_soon": "Choose a pickup time at least 10 minutes from now.",
@@ -370,3 +371,28 @@ def update_item_availability(
     except Exception as exc:
         raise HTTPException(503, "Could not update this item. Please try again.") from exc
     return {"id": item_id, "available": change.available}
+
+
+@router.post("/menu/{item_id}/restock")
+def restock_item(
+    item_id: Annotated[str, Field(min_length=1, max_length=100)],
+    user=Depends(get_current_user),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+):
+    """Reset a menu item to the default stock. Students cannot call this (US-37)."""
+    token = access_token(credentials)
+    db = user_client(token)
+    try:
+        require_kitchen(token, str(user.id))
+        db.rpc("restock_item", {"p_id": item_id}).execute()
+    except APIError as exc:
+        if exc.code == "42501":
+            raise HTTPException(403, "Kitchen access required.") from exc
+        if exc.code == "P0002":
+            raise HTTPException(404, "Menu item not found.") from exc
+        raise HTTPException(503, "Could not restock this item. Please try again.") from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Could not restock this item. Please try again.") from exc
+    return {"id": item_id, "available": True, "stockCount": DEFAULT_STOCK}

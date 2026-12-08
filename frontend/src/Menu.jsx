@@ -249,6 +249,7 @@ export default function Menu({ email, onBack, onViewOrders, onOrderPlaced, reord
               {(loadState === 'ready' ? visibleItems : []).map((item) => {
                 const quantity = cart.items[item.id] || 0;
                 const typeFull = summary.counts[item.swipeType] >= cart.swipes;
+                const stockFull = Number.isInteger(item.stockCount) && quantity >= item.stockCount;
                 return (
                   <article className="menu-item" key={item.id} aria-labelledby={`name-${item.id}`}>
                     <div className="menu-item-image">
@@ -279,6 +280,7 @@ export default function Menu({ email, onBack, onViewOrders, onOrderPlaced, reord
                       </button>
                     </div>
                     {item.portion ? <p className="menu-item-portion">{item.portion}</p> : null}
+                    <p className="menu-item-stock">{item.available ? `${item.stockCount} left` : 'Out of stock'}</p>
                     {item.description ? <p>{item.description}</p> : null}
                     <div className="menu-item-bottom">
                       {optionsFor(item).length > 0 ? (
@@ -290,7 +292,7 @@ export default function Menu({ email, onBack, onViewOrders, onOrderPlaced, reord
                         <div className="menu-quantity">
                           <button type="button" aria-label={`Remove one ${item.name}`} onClick={() => removeOne(item)}>−</button>
                           <span>{quantity}</span>
-                          <button type="button" aria-label={`Add ${item.name}`} disabled={!item.available || typeFull} onClick={() => chooseItem(item)}>+</button>
+                          <button type="button" aria-label={`Add ${item.name}`} disabled={!item.available || typeFull || stockFull} onClick={() => chooseItem(item)}>+</button>
                         </div>
                       ) : (
                         <button className="menu-add" aria-label={`Add ${item.name}`} aria-pressed={quantity > 0} disabled={!item.available} onClick={() => chooseItem(item)}>

@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Kitchen from './Kitchen.jsx';
-import { loadMenu, setItemAvailability } from './menu-api.js';
+import { loadMenu, restockItem } from './menu-api.js';
 import { emailStudent, loadOrders, updateOrderStatus } from './order-api.js';
 
 vi.mock('./CrowdMeter.jsx', () => ({ CrowdMeter: () => null, CrowdMeterControls: () => null }));
@@ -14,7 +14,7 @@ vi.mock('./order-api.js', () => ({
 
 vi.mock('./menu-api.js', () => ({
   loadMenu: vi.fn(),
-  setItemAvailability: vi.fn(),
+  restockItem: vi.fn(),
 }));
 
 const ID = '0a1b2c3d-0000-4000-8000-000000000001';
@@ -24,14 +24,14 @@ const order = {
   items: [{ id: 'burger', name: 'Pub Burger', swipeType: 'Entry', quantity: 1 }],
 };
 
-const burger = { id: 'pub-burger', name: 'Pub Burger', category: 'Grill Main', swipeType: 'Entry', available: true };
+const burger = { id: 'pub-burger', name: 'Pub Burger', category: 'Grill Main', swipeType: 'Entry', available: false, stockCount: 0 };
 
 beforeEach(() => {
   loadOrders.mockReset();
   updateOrderStatus.mockReset();
   emailStudent.mockReset();
   loadMenu.mockReset();
-  setItemAvailability.mockReset();
+  restockItem.mockReset();
   loadMenu.mockResolvedValue([]);
 });
 
@@ -93,17 +93,31 @@ describe('Kitchen orders', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This account cannot change order status.');
   });
 
-  it('marks a menu item sold out', async () => {
+  it('restocks a menu item to the default amount', async () => {
     loadOrders.mockResolvedValue({ orders: [] });
     loadMenu.mockResolvedValue([burger]);
-    setItemAvailability.mockResolvedValue({ item: { id: 'pub-burger', available: false } });
+    restockItem.mockResolvedValue({ item: { id: 'pub-burger', available: true, stockCount: 10 } });
     const user = userEvent.setup();
     render(<Kitchen email="kitchen@puborder.test" onSignOut={vi.fn()} />);
 
-    await user.click(await screen.findByRole('button', { name: 'Mark sold out' }));
+    await user.click(await screen.findByRole('button', { name: 'Restock to 10' }));
 
-    expect(setItemAvailability).toHaveBeenCalledWith('pub-burger', false);
-    expect(await screen.findByRole('button', { name: 'Sold out' })).toHaveAttribute('aria-pressed', 'true');
+    expect(restockItem).toHaveBeenCalledWith('pub-burger');
+    expect(await screen.findByText(/Stock: 10/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restock to 10' })).toBeEnabled();
+  });
+
+  it('refreshes stock while the page is open, so an item that sells out can be restocked', async () => {
+    loadOrders.mockResolvedValue({ orders: [] });
+    loadMenu.mockResolvedValueOnce([{ ...burger, stockCount: 10 }])
+      .mockResolvedValueOnce([{ ...burger, available: false, stockCount: 0 }]);
+    render(<Kitchen email="kitchen@puborder.test" onSignOut={vi.fn()} />);
+    expect(await screen.findByText(/Stock: 10/)).toBeInTheDocument();
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+
+    expect(await screen.findByText(/Stock: 0/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restock to 10' })).toBeEnabled();
   });
 
   it('emails the current status to the student on the order', async () => {

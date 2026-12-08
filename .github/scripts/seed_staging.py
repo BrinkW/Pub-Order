@@ -86,6 +86,11 @@ def main() -> None:
         raise SystemExit(f"Could not clear the smoke account's orders (HTTP {status}).")
     print("Cleared the smoke account's orders")
 
+    status, _ = call("PATCH", "/rest/v1/menu_items?id=not.is.null", {"stock_count": 10})
+    if status not in (200, 204):
+        raise SystemExit(f"Could not reset the staging menu stock (HTTP {status}).")
+    print("Reset the staging menu stock")
+
     kitchen_email = os.environ.get("DEMO_KITCHEN_EMAIL", "").strip()
     kitchen_password = os.environ.get("DEMO_KITCHEN_PASSWORD", "").strip()
     if kitchen_email and kitchen_password:

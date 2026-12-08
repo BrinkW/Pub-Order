@@ -7,7 +7,8 @@ export async function loadMenu(signal) {
   const items = await response.json();
   if (!Array.isArray(items) || items.some((item) => !item || typeof item.id !== 'string' || !item.id ||
     typeof item.name !== 'string' || typeof item.category !== 'string' || !SWIPE_TYPES.includes(item.swipeType) ||
-    typeof item.available !== 'boolean' || (item.markers !== undefined && (!Array.isArray(item.markers) ||
+    typeof item.available !== 'boolean' || !Number.isInteger(item.stockCount) || item.stockCount < 0 || item.stockCount > 10 ||
+    item.available !== (item.stockCount > 0) || (item.markers !== undefined && (!Array.isArray(item.markers) ||
       item.markers.some((marker) => typeof marker !== 'string'))) ||
     new Set(item.markers || []).size !== (item.markers || []).length) ||
     new Set(items.map((item) => item.id)).size !== items.length) {
@@ -96,6 +97,25 @@ export async function setItemAvailability(itemId, available) {
   const item = await response.json().catch(() => null);
   if (!item || item.id !== itemId || typeof item.available !== 'boolean') {
     throw new Error('Could not update this item. Please try again.');
+  }
+  return { item };
+}
+
+// Kitchen staff only. Resets one item to the default stock of 10.
+export async function restockItem(itemId) {
+  const token = await accessToken();
+  if (!token) return { signInRequired: true };
+  const response = await fetch(`/api/menu/${itemId}/restock`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (response.status === 401) return { signInRequired: true };
+  if (response.status === 403) return { forbidden: true };
+  if (response.status === 404) return { notFound: true };
+  if (!response.ok) throw new Error('Could not restock this item. Please try again.');
+  const item = await response.json().catch(() => null);
+  if (!item || item.id !== itemId || item.available !== true || item.stockCount !== 10) {
+    throw new Error('Could not restock this item. Please try again.');
   }
   return { item };
 }

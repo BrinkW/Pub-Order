@@ -88,6 +88,8 @@ export function setQuantity(cart, id, quantity, catalog) {
   }
   const item = catalog.find((candidate) => candidate.id === id);
   if (!item || !item.available) return cart;
+  // Only a raise is limited by stock, so a student can always lower a quantity that's now too high.
+  if (Number.isInteger(item.stockCount) && quantity > item.stockCount && quantity > (items[id] || 0)) return cart;
   const otherCount = countsByType(items, catalog)[item.swipeType] - (items[id] || 0);
   if (quantity + otherCount > cart.swipes) return cart;
   items[id] = quantity;
@@ -202,6 +204,9 @@ export function checkoutErrors(cart, catalog) {
     if (!validQuantity(quantity)) errors.push(`${id} needs a quantity from 1 to 10.`);
     const item = catalog.find((candidate) => candidate.id === id);
     if (!item?.available) errors.push(`${item?.name || id} is sold out. Pick something else.`);
+    else if (Number.isInteger(item.stockCount) && quantity > item.stockCount) {
+      errors.push(`Only ${item.stockCount} ${item.name} left. Lower the quantity or pick something else.`);
+    }
   }
   const counts = countsByType(cart.items, catalog);
   for (const type of SWIPE_TYPES) {

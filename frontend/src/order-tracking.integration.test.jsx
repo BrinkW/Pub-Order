@@ -16,9 +16,9 @@ const EMAIL = 'student@vanderbilt.edu';
 const ID = '0a1b2c3d-0000-4000-8000-000000000001';
 const OTHER_ID = '9f8e7d6c-0000-4000-8000-000000000002';
 const catalog = [
-  { id: 'burger', name: 'Burger', category: 'Grill Main', swipeType: 'Entry', available: true, description: '', label: '' },
-  { id: 'fries', name: 'Fries', category: 'Sides', swipeType: 'Side', available: true, description: '', label: '' },
-  { id: 'tea', name: 'Tea', category: 'Drinks', swipeType: 'Drink', available: true, description: '', label: '' },
+  { id: 'burger', name: 'Burger', category: 'Grill Main', swipeType: 'Entry', available: true, stockCount: 10, description: '', label: '' },
+  { id: 'fries', name: 'Fries', category: 'Sides', swipeType: 'Side', available: true, stockCount: 10, description: '', label: '' },
+  { id: 'tea', name: 'Tea', category: 'Drinks', swipeType: 'Drink', available: true, stockCount: 10, description: '', label: '' },
 ];
 const meal = { swipes: 1, items: { burger: 1, fries: 1, tea: 1 }, reviewedTypes: { burger: 'Entry', fries: 'Side', tea: 'Drink' } };
 const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
@@ -29,7 +29,7 @@ let server;
 function fakeBackend() {
   server = { order: null, failReads: false, soldOut: new Set() };
   return vi.fn(async (url, options = {}) => {
-    if (url === '/api/menu') return json(catalog.map((item) => (server.soldOut.has(item.id) ? { ...item, available: false } : item)));
+    if (url === '/api/menu') return json(catalog.map((item) => (server.soldOut.has(item.id) ? { ...item, available: false, stockCount: 0 } : item)));
     if (url === '/api/me') return json({ id: 'student-1', email: EMAIL });
     if (url === '/api/checkout/review') {
       return json({ items: catalog.map((item) => ({ ...item, quantity: 1 })), counts: { Entry: 1, Side: 1, Drink: 1 }, swipes: 1, issues: [], canSubmit: true });

@@ -42,6 +42,15 @@ describe('reorderCart', () => {
     expect(cart.items).toEqual({ 'pub-burger': 2, fries: 2, lemonade: 2 });
   });
 
+  it('brings back no more of an item than is in stock, and says so', () => {
+    const lowStock = menu.map((item) => (item.id === 'pub-burger' ? { ...item, stockCount: 1 } : item));
+    const result = reorderCart(pastOrder([{ ...burger, quantity: 2 }, { ...lemonade, quantity: 2 }], 2), lowStock);
+
+    expect(result.cart.items).toEqual({ 'pub-burger': 1, lemonade: 2 });
+    expect(result.skipped).toEqual([{ name: 'Pub Burger', swipeType: 'Entry', reason: 'only 1 left' }]);
+    expect(stepAfterReorder(result)).toBe('entry');
+  });
+
   it('brings back toppings and sauces the item still offers, and drops ones it does not', () => {
     const { cart } = reorderCart(pastOrder([{ ...burger, customization: 'No onion, Ketchup, Truffle oil' }, fries, lemonade]), menu);
 
