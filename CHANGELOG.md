@@ -37,3 +37,7 @@ The course submission contains sign-in instructions for the production student a
 
 - Local Docker Compose uses polling for order status updates.
 - Hosted services on Render's free tier can take time to respond after sitting idle.
+
+## [1.0.0-rc1] - 2026-12-08
+
+Release candidate for 1.0.0 at feature freeze. It contains every feature listed under 1.0.0 above. It was deployed to staging and promoted to production as a pre-release to rehearse the release. After the freeze, only bug fixes, tests and documentation are merged.
