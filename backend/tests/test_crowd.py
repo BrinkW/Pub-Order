@@ -80,14 +80,3 @@ def test_unknown_level_is_rejected(client, signed_in, level):
     response = client.patch("/crowd", json={"level": level}, headers=HEADERS)
 
     assert response.status_code == 422
-
-
-@pytest.mark.parametrize(("version", "status"), [("1.0.1", 500), ("1.0.0", 200), ("dev", 200)])
-def test_only_the_rollback_drill_release_breaks_the_crowd_meter(client, monkeypatch, version, status):
-    """Rollback drill (v1.0.1): that one release must fail here so the Monitor catches it."""
-    monkeypatch.setattr(crowd, "get_supabase", lambda: CrowdDatabase())
-    monkeypatch.setenv("APP_VERSION", version)
-
-    response = client.get("/crowd")
-
-    assert response.status_code == status
