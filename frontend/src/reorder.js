@@ -25,7 +25,11 @@ export function reorderCart(order, catalog) {
     const menuItem = catalog.find((candidate) => candidate.id === item.id);
     if (!menuItem) { skipped.push({ name: item.name, swipeType: item.swipeType, reason: 'no longer on the menu' }); continue; }
     if (!menuItem.available) { skipped.push({ name: menuItem.name, swipeType: menuItem.swipeType, reason: 'sold out' }); continue; }
-    const quantity = Math.min(item.quantity, MAX_SWIPES);
+    const stock = Number.isInteger(menuItem.stockCount) ? menuItem.stockCount : MAX_SWIPES;
+    const quantity = Math.min(item.quantity, MAX_SWIPES, stock);
+    if (quantity < Math.min(item.quantity, MAX_SWIPES)) {
+      skipped.push({ name: menuItem.name, swipeType: menuItem.swipeType, reason: `only ${stock} left` });
+    }
     cart.items[item.id] = (cart.items[item.id] || 0) + quantity;
     cart.reviewedTypes[item.id] = menuItem.swipeType;
     const options = optionIdsFrom(menuItem, item.customization);

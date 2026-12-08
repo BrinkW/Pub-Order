@@ -69,6 +69,12 @@ test('stock limits quantity edits and checkout review', () => {
   expect(setQuantity(meal(), 'pub-burger', 2, lowStock)).toEqual(meal());
   expect(checkoutErrors(cart, lowStock)).toContain('Only 1 Pub Burger left. Lower the quantity or pick something else.');
 });
+test('a quantity above the current stock can still be lowered, but not raised', () => {
+  const lowStock = menu.map((item) => (item.id === 'pub-burger' ? { ...item, stockCount: 1 } : item));
+  const cart = { ...meal(), swipes: 3, items: { ...meal().items, 'pub-burger': 3 } };
+  expect(setQuantity(cart, 'pub-burger', 2, lowStock).items['pub-burger']).toBe(2);
+  expect(setQuantity({ ...cart, items: { ...cart.items, 'pub-burger': 2 } }, 'pub-burger', 3, lowStock).items['pub-burger']).toBe(2);
+});
 test('quantity edits preserve original classification for server change detection', () => {
   let cart = setQuantity(emptyCart(), 'pub-burger', 1, menu);
   cart = setSwipes(cart, 2, menu);

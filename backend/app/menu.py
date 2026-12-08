@@ -112,9 +112,10 @@ def review_cart(cart: CheckoutRequest) -> dict[str, Any]:
                 "message": f"{current.name} is sold out. Pick something else.",
             })
         elif requested.quantity > current.stockCount:
+            # Not "unavailable": the item can still be ordered, just fewer of it.
             issues.append({
                 "id": current.id,
-                "code": "unavailable",
+                "code": "low_stock",
                 "message": f"Only {current.stockCount} {current.name} left. Lower the quantity or pick something else.",
             })
         if current.swipeType != requested.expectedSwipeType:

@@ -17,6 +17,8 @@ export default function Kitchen({ email, onSignOut }) {
   const [menu, setMenu] = useState([]);
   const [menuError, setMenuError] = useState('');
   const heading = useRef(null);
+  // Bumped by every restock, so a menu refresh that started before it can't undo it.
+  const menuChanges = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -29,12 +31,27 @@ export default function Kitchen({ email, onSignOut }) {
       if (controller.signal.aborted) return;
       setError(failure.message); setState('error');
     });
-    loadMenu(controller.signal).then((items) => {
-      if (!controller.signal.aborted) setMenu(items);
-    }).catch((failure) => {
-      if (!controller.signal.aborted) setMenuError(failure.message);
-    });
-    return () => controller.abort();
+    function refreshMenu(background) {
+      const changes = menuChanges.current;
+      loadMenu(controller.signal).then((items) => {
+        if (controller.signal.aborted || changes !== menuChanges.current) return;
+        setMenu(items); setMenuError('');
+      }).catch((failure) => {
+        if (!controller.signal.aborted && !background) setMenuError(failure.message);
+      });
+    }
+    refreshMenu(false);
+    // Students' orders use up stock, so keep the counts current while the page is open.
+    const timer = setInterval(() => refreshMenu(true), 10000);
+    function onVisible() {
+      if (!document.hidden) refreshMenu(true);
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [attempt]);
 
   useEffect(() => { if (state !== 'loading') heading.current?.focus(); }, [state]);
@@ -63,6 +80,7 @@ export default function Kitchen({ email, onSignOut }) {
       if (result.signInRequired) { setState('signIn'); return; }
       if (result.forbidden) { setRowError('This account cannot change the menu.'); return; }
       if (result.notFound) { setRowError('That item is no longer on the menu.'); return; }
+      menuChanges.current += 1;
       setMenu((current) => current.map((entry) => (entry.id === result.item.id ? { ...entry, ...result.item } : entry)));
     } catch (failure) {
       setRowError(failure.message);
@@ -135,10 +153,10 @@ function MenuStock({ items, savingId, onRestock }) {
           <button
             type="button"
             className="menu-add"
-            disabled={Boolean(savingId) || item.stockCount === 10}
+            disabled={Boolean(savingId)}
             onClick={() => onRestock(item)}
           >
-            {item.stockCount === 10 ? 'Fully stocked' : 'Restock to 10'}
+            Restock to 10
           </button>
         </li>)}
       </ul>

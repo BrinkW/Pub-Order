@@ -158,7 +158,9 @@ def test_review_blocks_a_quantity_larger_than_current_stock(client, database, ca
     for item in cart['items']:
         item['quantity'] = 2
     body = client.post('/checkout/review', json=cart).json()
-    assert any(issue['message'].startswith('Only 1 Burger left') for issue in body['issues'])
+    [low] = [issue for issue in body['issues'] if issue['message'].startswith('Only 1 Burger left')]
+    # Its own code, so the menu doesn't mark the item sold out and the student can lower it.
+    assert low['code'] == 'low_stock'
 
 
 def test_a_meal_can_skip_the_side(client, database, signed_in, cart):

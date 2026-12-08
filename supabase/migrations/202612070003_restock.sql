@@ -68,6 +68,14 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- Lock the rows in id order first, as place_order does, so a cancel and an order that
+  -- share items can't deadlock.
+  perform 1
+  from public.menu_items m
+  where m.id in (select i.menu_item_id from public.order_items i where i.order_id = new.id)
+  order by m.id
+  for update;
+
   update public.menu_items m
   set stock_count = least(10, m.stock_count + i.quantity)
   from public.order_items i

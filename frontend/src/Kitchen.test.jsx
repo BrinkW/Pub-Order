@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Kitchen from './Kitchen.jsx';
@@ -84,8 +84,21 @@ describe('Kitchen orders', () => {
     await user.click(await screen.findByRole('button', { name: 'Restock to 10' }));
 
     expect(restockItem).toHaveBeenCalledWith('pub-burger');
-    expect(await screen.findByRole('button', { name: 'Fully stocked' })).toBeDisabled();
-    expect(screen.getByText(/Stock: 10/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stock: 10/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restock to 10' })).toBeEnabled();
+  });
+
+  it('refreshes stock while the page is open, so an item that sells out can be restocked', async () => {
+    loadOrders.mockResolvedValue({ orders: [] });
+    loadMenu.mockResolvedValueOnce([{ ...burger, stockCount: 10 }])
+      .mockResolvedValueOnce([{ ...burger, available: false, stockCount: 0 }]);
+    render(<Kitchen email="kitchen@puborder.test" onSignOut={vi.fn()} />);
+    expect(await screen.findByText(/Stock: 10/)).toBeInTheDocument();
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+
+    expect(await screen.findByText(/Stock: 0/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restock to 10' })).toBeEnabled();
   });
 
   it('emails the current status to the student on the order', async () => {
