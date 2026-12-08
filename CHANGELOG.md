@@ -2,6 +2,10 @@
 
 User-visible changes for Pub-Order are recorded here.
 
+## [1.0.1] - 2026-12-08
+
+Rollback drill release. This version deliberately breaks the crowd meter on the menu page (it shows "Crowd level is temporarily unavailable"), so the team can practice detecting a bad release in production and rolling back to 1.0.0. Everything else is unchanged from 1.0.0.
+
 ## [1.0.0] - 2026-12-08
 
 ### First Production Release
